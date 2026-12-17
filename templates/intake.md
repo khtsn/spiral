@@ -106,7 +106,7 @@ Default agent roles:
 - **Spec agent:** drafts spec and acceptance criteria. Alone, person approves.
 - **Prototype agent:** builds the throwaway prototype. Alone.
 - **Build agent:** writes code or content on a branch. Alone, merge needs a person.
-- **Eval agent:** runs the eval set and drafts the eval report. Alone, gate decision needs a person.
+- **Eval agent:** from the other vendor than the builder (`process/3-delegate.md`, eval row). Runs and judges the eval set and drafts the eval report. Alone, gate decision needs a person.
 - **Person (owner):** anything that ships, spends money, reaches users or changes security.
 
 ## 5. Confirm and file

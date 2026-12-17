@@ -12,7 +12,7 @@ Short rules that people and agents follow on every product. A product's own fold
 | File | Covers | Used at step | Owner | Last reviewed |
 |------|--------|--------------|-------|---------------|
 | sharpen.md | Restate requests deeper, not bigger | 1 Intake | | |
-| research.md | Research desk: live search, strong model, cross-vendor fact-check, supervised runs | 1 Intake, 4 Plan, 5 Risk, 8 Eval gate | | 2026-12-17 |
+| research.md | Research desk: live search, strong model, cross-vendor fact-check, supervised runs | 1 Intake, 4 Plan, 5 Risk, 8 Eval gate | | 2026-12-18 |
 | how-well.md | Measurable targets for how well a feature must work | 1 Intake, 4 Plan | | |
 | testing.md | TDD and good test cases at each level | 4 Plan, 6 Build | | |
 | prompts-and-agents.md | Writing prompts and tools; what agents must never do | 3 Delegate, 6 Build | | |

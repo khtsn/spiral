@@ -14,7 +14,7 @@ Every research or fact-check in the process goes through one desk. Other steps r
 ## How research runs
 - **Live search only.** Every research or fact-check pass uses web search. Never a pass from the model's memory alone.
 - **Strong model only.** Research runs on the research row of `process/3-delegate.md`, with web search.
-- **Cross-vendor fact-check.** Claims that a decision depends on are fact-checked by Codex with live web search, so a second vendor checks the first one's work.
+- **Cross-vendor fact-check.** Claims that a decision depends on are fact-checked by Codex on `gpt-6.3-astra` at effort high with live web search (the fact-check row of `process/3-delegate.md`), so a second vendor checks the first one's work.
 - **Sources.** Every claim carries a source link and the date it was checked. Primary sources (official docs, the data itself, the standard) beat summaries. Claims with no source are marked as unverified, never stated as fact.
 - **Prove it works.** The person or agent receiving the result opens the key sources before relying on them (`rules/prove-it-works.md`).
 
