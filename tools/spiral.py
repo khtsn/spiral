@@ -134,7 +134,7 @@ def new_nightly(slug, time="04:00"):
     if f.exists():
         fail(f"{f.relative_to(ROOT)} already exists.")
     f.write_text(stamp((ROOT / "templates" / "nightly-audit.md").read_text()).replace("<product>", f"{slug} ({code})").replace("default 04:00, product time zone):", f"default 04:00, product time zone): {time}"))
-    print(f"Created {f.relative_to(ROOT)} at {time}. Ask the user to confirm the time before scheduling it.")
+    print(f"Created {f.relative_to(ROOT)} at {time}. Tell the user the run time; they can name another.")
 
 
 def scratch():

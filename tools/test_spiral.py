@@ -73,6 +73,11 @@ class Base(unittest.TestCase):
 
 class Workspace(Base):
 
+    def test_nightly_defaults_time_and_says_so(self):
+        r = run(self.ws, "new-nightly", "customer-portal")
+        self.assertIn("at 04:00. Tell the user the run time", r.stdout)
+        self.assertIn("default 04:00, product time zone): 04:00", (self.p / "nightly" / "nightly-audit.md").read_text())
+
     def test_duplicate_code_refused(self):
         r = run(self.ws, "new-product", "other", "CP", "Khanh", ok=False)
         self.assertNotEqual(r.returncode, 0)

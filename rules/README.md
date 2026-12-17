@@ -16,7 +16,7 @@ Short rules that people and agents follow on every product. A product's own fold
 | how-well.md | Measurable targets for how well a feature must work | 1 Intake, 4 Plan | | |
 | testing.md | TDD and good test cases at each level | 4 Plan, 6 Build | | |
 | prompts-and-agents.md | Writing prompts and tools; what agents must never do | 3 Delegate, 6 Build | | |
-| code-mode.md | Write one script for many tool calls; return only the result | 3 Delegate, 6 Build | | |
+| code-mode.md | Write one script for many tool calls; return only the result | 3 Delegate, 6 Build | | 2026-12-17 |
 | security.md | Secrets, personal data, prompt injection | 5 Risk, 6 Build | | |
 | no-comments.md | No narration in code; comment review | 6 Build, 7 Verify | | |
 | writing.md | Unslop writing rule and its lint | 6 Build, 7 Verify | | |
