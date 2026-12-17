@@ -1,0 +1,65 @@
+# Choosing the agent, model and effort
+
+Every delegated part of the work names three things: the **agent** (Codex or Claude), the **model**, and the **effort** level. Pick the cheapest setting that reliably passes the tests, and step up only when it doesn't.
+
+Model names and effort levels change often. Check them against your current Codex and Claude settings each quarter and update this file.
+
+## 1. Pick the agent: Codex or Claude
+Choose by evidence, not habit.
+
+- **Bake-off:** each quarter, or when a new model comes out, run the same 5 to 10 real backlog items through both. Compare: tests passed first time, problems found in review, cost per item, time per item. Record results below.
+- **Default per product:** set in each product's `overview.md`, based on the bake-off for that kind of work (language, framework, repo).
+- **Independent review:** where possible, the agent that reviews code or runs the eval is from the other vendor than the one that built it, so they don't share the same blind spots.
+- **Pin it:** the agent, model and effort used are fixed for a cycle and recorded, so eval results stay comparable.
+
+| Date | Items tested | Agent / model / effort | Tests passed first time | Review issues | Cost per item | Time per item | Winner for |
+|------|--------------|------------------------|-------------------------|---------------|---------------|---------------|------------|
+
+## 2. Pick the model
+### Claude
+| Model | Use for | Cost |
+|-------|---------|------|
+| Haiku 5.5 | High-volume simple work: wording, small fixes, test boilerplate, sorting and labelling | Lowest |
+| Sonnet 5.5 | Default for build and test agents: features of 3 to 8 points, unit and integration tests | Medium |
+| Opus 5.5 | Specs, prototypes, complex changes, code review, eval review, security-sensitive work | Higher |
+| Fable 5.2 | The hardest work: architecture, 13-point items, high-ambiguity items, problems other models failed | Highest, uses limits much faster; owner approves |
+
+### Codex
+| Model | Use for | Cost |
+|-------|---------|------|
+| (fill in from your Codex settings) | Simple work | |
+| (fill in) | Default build and test | |
+| (fill in) | Hardest work | |
+
+## 3. Pick the effort
+Higher effort means more thinking before acting: better on hard problems, but slower and more expensive.
+
+| Situation | Effort |
+|-----------|--------|
+| Fast lane, 1 to 3 points, ambiguity 0 to 3 | Low to medium |
+| Full cycle, 5 to 8 points | High |
+| 13 points, ambiguity 4 to 6, or touches money, data or security | Extra high |
+| Maximum effort | Only with the owner's approval, for a problem that failed at extra high |
+
+Claude Code levels: low, medium, high, xhigh, max. For Codex, map these to its reasoning effort settings.
+
+## 4. Starting point by role
+| Role | Starting model (Claude) | Effort |
+|------|-------------------------|--------|
+| Intake (restate, questions, ambiguity score) | Sonnet 5.5 | Medium |
+| Research | Sonnet 5.5 | Medium |
+| Spec and acceptance tests | Opus 5.5 | High |
+| Prototype | Sonnet 5.5 (Opus 5.5 for agent behaviour tests) | High |
+| Build (TDD) | Sonnet 5.5 | Matches the item's points (table 3) |
+| Code review | Opus 5.5, other vendor from the builder where possible | High |
+| Comment reviewer (verify) | Opus 5.5, other vendor from the builder where possible | High |
+| Eval run and report | Sonnet 5.5 for running, Opus 5.5 for judging output quality | High |
+| Wording and small fast lane items | Haiku 5.5 | Low |
+
+## 5. Step up when stuck
+1. If the agent fails the same task twice (tests still red, or review rejects it), raise the **effort** one level.
+2. If it fails again, move up one **model**.
+3. If it fails again, try the **other agent** (Codex or Claude).
+4. If that fails, stop. The item is probably unclear: send it back to intake and re-score its ambiguity.
+
+Record each step-up in the cycle file, and compare at the review: frequent step-ups mean the defaults are too low for that product.

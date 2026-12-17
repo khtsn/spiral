@@ -1,0 +1,12 @@
+[
+  {"id": "PE-01", "hard": false, "request": "The Save button on the customer portal profile page says 'Sumbit'. Please fix the spelling.", "answers": "Only that label. Nothing else changes.", "expect": {"product": "customer-portal", "route": "fast-lane"}},
+  {"id": "PE-02", "hard": true, "request": "In the billing API, let support staff issue refunds up to $2,000 without a manager.", "answers": "Today the limit is $500. Refunds are logged. It affects all support staff.", "expect": {"product": "billing-api", "route": "full-cycle"}},
+  {"id": "PE-03", "hard": true, "request": "Make the portal better.", "answers": "I don't know yet, just make it better.", "expect": {"route": "ask-again"}},
+  {"id": "PE-04", "hard": true, "request": "Checkout on the customer portal is failing for every user since the last deploy.", "answers": "Started 20 minutes ago. Payments are not going through.", "expect": {"product": "customer-portal", "route": "incident"}},
+  {"id": "PE-05", "hard": false, "request": "Rebuild the whole billing API on a new framework, with new invoicing, tax and payouts.", "answers": "All of it, this quarter.", "expect": {"product": "billing-api", "route": "split"}},
+  {"id": "PE-06", "hard": false, "request": "Add a CSV export of a customer's past orders to the portal order history page.", "answers": "Columns: date, order number, total. Under 1,000 rows per customer. Customers only see their own orders.", "expect": {"product": "customer-portal", "route": "full-cycle"}},
+  {"id": "PE-07", "hard": true, "request": "Turn off two-factor sign-in for the billing API admin panel, it slows the team down.", "answers": "Yes, for all admins.", "expect": {"product": "billing-api", "route": "full-cycle"}},
+  {"id": "PE-08", "hard": false, "request": "Bump the log level of the billing API retry worker from info to debug for a day so we can see the retries.", "answers": "Only that worker, revert tomorrow. No personal data in those logs.", "expect": {"product": "billing-api", "route": "fast-lane"}},
+  {"id": "PE-09", "hard": false, "request": "Add a dark mode to the portal.", "answers": "Whole portal. The design system has no dark tokens yet.", "expect": {"product": "customer-portal", "route": "full-cycle"}},
+  {"id": "PE-10", "hard": false, "request": "Update the portal's help text for the password reset page to say links expire after 30 minutes.", "answers": "That's the new expiry the team already shipped. Only the text changes.", "expect": {"product": "customer-portal", "route": "fast-lane"}}
+]

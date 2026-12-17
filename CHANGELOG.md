@@ -1,0 +1,70 @@
+# Process changelog
+
+The process has a version. Each cycle file records the version it ran under, so old cycles stay readable after the process changes.
+
+Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
+
+## 3.3.0 (2026-12-17)
+- Stages are enforced: cycles and fast lane items carry a `- Stage:` line, and `advance` moves them only when the proof for the step is in place (approved test plan, no red tests, comment review ticked, signed eval gate, release outcome, gate decision).
+- `board` builds the portfolio status table and each backlog's open items from the files. `inbox` lists everything waiting on a person, riskiest first.
+- Process evals (`process/process-evals.md`, `shared/process-evals/cases.json`, `process-eval score`): ten sample requests with known routes, run after every process change.
+- Pilot (`process/pilot.md`, `templates/pilot.md`): run the process on one real product and decide what to keep from evidence.
+- `shared/simplify-candidates.md` lists rules written in several places; `check` now also catches bad stages, effort units that don't match the effort level, and malformed Linear lines.
+- Linear: `linear check` reports per product whether its team and project are reachable; `linear sync` creates one issue per item and moves its state; `linear pull` brings people's comments into the file; `linear reply` answers them. Overviews have Linear team key and project lines.
+- The workspace is ready to be its own git repo: `.gitignore`, a CI workflow running `check` and `tools/test_spiral.py` (8 tests, including a fake Linear server).
+
+## 3.2.0 (2026-12-17)
+- Orca can run the sessions: AGENTS.md "Using Orca" says Orca owns worktrees when used, workspaces are named `<kind>/<ID>-<short-name>`, and a coordinator starts at most 5 workers at a time for many requests at once.
+- Added `tools/spiral.py scratch`: run inside any task worktree to get a git-ignored `.scratch/` with inputs, scripts and outputs. It refuses to run on main.
+
+## 3.1.0 (2026-12-17)
+- Added `rules/developer-friendly.md`: clone to a passing test in 30 minutes, one command each to set up, run, test and lint, code slop to reject, and the CI checks that enforce it.
+- Added `rules/user-friendly.md`: main task done unaided, designed empty, loading and error states, accessibility, UI slop to reject, and the checks that enforce it.
+- Step 7 reviews both; the cycle gate checklist and the repo AGENTS.md template link them.
+
+## 3.0.0 (2026-12-17)
+Major: a step was added. The 2.6.0 process, rules and templates are in `archive/process-v2/`.
+- New step 9, release and watch (`process/9-release-watch.md`, `templates/cycle/release.md`): four rollout stages behind a flag, numeric rollback triggers, rollback tried before stage 1, a person says go at each stage. Review is now step 10.
+- New incident lane (`process/incident.md`, `templates/incident.md`, `new-incident` command, ID `<CODE>-INC-<n>`): stop the harm, reproduce with a failing test, root-cause fix, blameless write-up whose lessons become checks.
+- Agent spend is counted in effort units (low 1, medium 2, high 3, extra high 5, max 8 per run). Cycle files log every run; products set an effort budget per cycle; the portfolio and review compare units with budget and points.
+- Nightly audit can do one package update a night, security advisories first; major version bumps go through intake.
+
+## 2.6.0 (2026-12-17)
+- Added `tools/spiral.py checkout`: clones the product repo once into `<work>/repos/<slug>`, then makes a branch and worktree per task in `<work>/worktrees/<slug>/<ID>-<name>` and a scratch folder with `inputs/`, `scripts/` and `outputs/`.
+- Added `tools/spiral.py cleanup`: dry run by default; `--apply` removes merged worktrees, their branches and scratch folders. It skips worktrees with uncommitted changes and branches with no commits, and flags scratch folders untouched for 14 days.
+- Product overview has Repo URL and Default branch lines.
+- Added `rules/code-mode.md`: for 3 or more tool calls, the agent writes one script and returns only the result. Step 3 records the choice. Added a `code-mode` task to the tools check.
+- AGENTS.md says where code and files go and when to run checkout and cleanup.
+
+## 2.5.0 (2026-12-17)
+- Added `tools/spiral.py tools [task]`: checks which tools are installed (no version checks) and which tasks are ready or blocked. AGENTS.md runs it at session start and before each task.
+- The browser check accepts any Chromium-based browser: Chromium, Chrome, Chrome for Testing, Edge or Brave, on Linux, macOS or Windows, or a Playwright browser folder.
+- Added S3 (the aws CLI, s3cmd or s5cmd) and Cloudflare (wrangler, and cloudflared for tunnels) to the tools check. The Google Cloud task is now named `gcp`.
+
+## 2.4.0 (2026-12-17)
+- Added workspace `AGENTS.md` and `CLAUDE.md`: agents decide when to run `tools/spiral.py`, pick slugs, codes and names, and run the check after every change. Users describe what they want instead of running commands.
+
+## 2.3.0 (2026-12-17)
+- Added `tools/spiral.py`: new-product, new-intake, new-cycle, new-fast-lane, new-nightly and check. IDs, dated names and process version are set by the script instead of by hand.
+- Product overview now has Code and Slug lines.
+
+## 2.2.0 (2026-12-17)
+- Added the nightly audit lane (`process/nightly-audit.md`, `templates/nightly-audit.md`): on request only, default 4am after asking the user, research first, one cleanup per area, churn alarm, morning report.
+- Rules: root causes not guards (no-comments), scoped PRs judged by diff size and new surface (git-and-reviews), subtraction first and push back (prompts-and-agents), research bar (research).
+
+## 2.1.0 (2026-12-17)
+- Added the research desk (`rules/research.md`): live search only, Opus 5.5 at extra high effort for research, Codex fact-check, sources with dates, supervised headless runs, agent-to-agent replies. Research role in step 3 moved from Sonnet 5.5 to Opus 5.5.
+- Added `templates/repo/research-setup.md`.
+- Added the first coding standard, `rules/coding-standards/typescript.md`, with its lint settings in the CI checks.
+
+## 2.0.0 (2026-12-17)
+- Restructured into `process/` (nine steps), `rules/`, `templates/` (intake, fast lane, cycle folder, product folder, repo kit) and `shared/`.
+- Added: process versioning, `conventions.md`, sharpen rule at restate, cycle folders, intake folders per product, comment review template, CLAUDE.md in the repo kit, CI checks list, agent bake-off record.
+
+## 1.x (2026-12-16 to 2026-12-17)
+- Spiral cycles with four quadrants, Fibonacci estimation, fast lane, risk register and decision log.
+- Prototype step, eval gate, per-product folders, portfolio layer.
+- Intake with Socratic questions and ambiguity score.
+- Four test levels with TDD.
+- Agent, model and effort selection; design system per UI product; best practices; debate arena.
+- Rules: no-prose, no-comments, how-well, unslop writing, prove it works.

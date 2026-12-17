@@ -1,0 +1,4 @@
+__pycache__/
+.linear-pulled
+*.pyc
+.env
