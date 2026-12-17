@@ -24,7 +24,7 @@
 - [ ] New agent-facing prose passed the no-prose rule
 - [ ] Proof it works in the PR: commands run, their output, and the feature seen working
 - [ ] Unslop lint passes on changed text, PR description and commit messages
-- [ ] Comment review report attached; no comments outside the five exceptions
+- [ ] Comment review report attached (simple lane items have none: `process/simple-lane.md`); no comments outside the five exceptions
 - [ ] Reviewer is not the builder; for agent-built code, a person approves the merge
 
 ## Merging

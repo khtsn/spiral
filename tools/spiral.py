@@ -6,13 +6,16 @@ Commands:
   new-intake <slug> <short-name>          next <CODE>-IN-<n> request file
   new-cycle <slug> <short-name>           next <CODE>-C<n> cycle folder
   new-fast-lane <slug> <short-name>       next <CODE>-<n> fast lane file
+  new-simple <slug> <short-name>          next <CODE>-<n> simple lane file, only from an intake routed to the simple lane
   new-incident <slug> <short-name>        next <CODE>-INC-<n> incident file
   new-nightly <slug> [HH:MM]              nightly audit file (default 04:00)
   check                                   broken file references, unslop lint, naming
   tools [task]                            which tools are installed, and which tasks they unblock
   checkout <slug> <ID> <short-name> [kind] clone if needed, then a worktree, branch and scratch folder for one task
   scratch                                 inside a worktree made by Orca or by hand: .scratch/ with inputs, scripts, outputs, ignored by git
-  advance <slug> <ID>                     move a cycle or fast lane item to its next stage, only if its proof is in place
+  advance <slug> <ID> [worktree]          move a cycle, simple or fast lane item to its next stage, only if its proof is in place
+  prove <slug> <ID> [worktree]            simple lane: run the acceptance test command per criterion, save proof files, record the commit
+  escalate <slug> <ID>                    simple lane: move the item and its proof into a new full cycle
   board                                   rebuild the portfolio status table and each backlog's open items from the files
   inbox                                   everything waiting on a person, riskiest first; unanswered Linear comments for agents
   process-eval list | score <answers.json> sample requests with known right routes, to test the process itself
@@ -98,22 +101,59 @@ def new_intake(slug, name):
 
 def new_cycle(slug, name):
     p, code = product(slug)
+    d, _ = make_cycle(p, code, name)
+    print(f"Created {d.relative_to(ROOT)}/ (delete debate.md if no debate trigger applies)")
+
+
+def make_cycle(p, code, name):
     n = next_number(p / "cycles", rf"{code}-C(\d+)")
     d = p / "cycles" / f"{TODAY}-{code}-C{n:03d}-{short(name)}"
     shutil.copytree(ROOT / "templates" / "cycle", d)
     (d / "README.md").unlink()
     for f in d.glob("*.md"):
         f.write_text(stamp(f.read_text()).replace("Cycle NNN <name>", f"{code}-C{n:03d} {name}").replace("Cycle NN: <name>", f"{code}-C{n:03d}: {name}").replace("Cycle NN <name>", f"{code}-C{n:03d} {name}").replace("Cycle <cycle ID>", f"{code}-C{n:03d}"))
-    print(f"Created {d.relative_to(ROOT)}/ (delete debate.md if no debate trigger applies)")
+    return d, f"{code}-C{n:03d}"
+
+
+def next_backlog_number(p, code):
+    text = " ".join(f.name for f in p.rglob("*")) + (p / "backlog.md").read_text()
+    return max((int(x) for x in re.findall(rf"\b{code}-(\d+)", text)), default=0) + 1
 
 
 def new_fast_lane(slug, name):
     p, code = product(slug)
-    text = " ".join(f.name for f in p.rglob("*")) + (p / "backlog.md").read_text()
-    n = max((int(x) for x in re.findall(rf"\b{code}-(\d+)", text)), default=0) + 1
+    n = next_backlog_number(p, code)
     f = p / "fast-lane" / f"{TODAY}-{code}-{n:03d}-{short(name)}.md"
     f.write_text(stamp((ROOT / "templates" / "fast-lane.md").read_text()).replace("<short title>", f"{code}-{n:03d} {name}"))
     print(f"Created {f.relative_to(ROOT)}")
+
+
+def new_simple(slug, name):
+    p, code = product(slug)
+    short(name)
+    found = sorted((p / "intake").glob(f"*-{code}-IN-*-{name}.md"))
+    if not found:
+        fail(f"No intake named {name} in products/{slug}/intake/. Intake comes first.")
+    t = found[-1].read_text()
+    iid = re.search(rf"{code}-IN-\d+", found[-1].name).group()
+    bad = simple_intake_gaps(t)
+    if bad:
+        fail(f"{iid} is not routed to the simple lane yet. Missing:\n" + "\n".join(f"  - {b}" for b in bad))
+    for f in list(p.glob("simple/*.md")) + list(p.glob("cycles/*/*.md")):
+        if re.search(rf"^- From intake: {iid}\s*$", f.read_text(), re.M):
+            fail(f"{iid} already has a simple lane item: {f.relative_to(ROOT).as_posix()}")
+    n = next_backlog_number(p, code)
+    (p / "simple").mkdir(exist_ok=True)
+    f = p / "simple" / f"{TODAY}-{code}-{n:03d}-{name}.md"
+    s = stamp((ROOT / "templates" / "simple.md").read_text()).replace("<short title>", f"{code}-{n:03d} {name}")
+    s = s.replace("- Date:", f"- Date: {TODAY}", 1).replace("- Owner:", f"- Owner: {field((p / 'overview.md').read_text(), 'Owner')}", 1)
+    s = s.replace("- From intake:", f"- From intake: {iid}", 1)
+    s = s.replace("- Points (5 or 8, from the intake):", f"- Points (5 or 8, from the intake): {intake_points(t)}", 1)
+    s = s.replace("- Ticked by (a person):", f"- Ticked by (a person): {field(t, 'Ticked by')}", 1)
+    for line in SIMPLE_CHECK:
+        s = s.replace(f"- [ ] {line}", f"- [x] {line}", 1)
+    f.write_text(s)
+    print(f"Created {f.relative_to(ROOT).as_posix()} from {iid}. Next: 2 to 6 acceptance criteria for a person to approve (process/simple-lane.md).")
 
 
 def new_incident(slug, name):
@@ -176,11 +216,18 @@ def check():
         t = f.read_text()
         if stage_of(t) not in CYCLE_STAGES:
             bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(CYCLE_STAGES)}")
-        for r in table_rows(t, "### Effort log"):
-            if len(r) >= 6 and r[4] and r[5]:
-                want = EFFORT_UNITS.get(r[4].lower())
-                if want is None or str(want) != r[5]:
-                    bad.append(f"{f.relative_to(ROOT)}: effort log row '{r[0]}' has effort '{r[4]}' and units '{r[5]}' (low 1, medium 2, high 3, xhigh 5, max 8)")
+        bad += effort_log_errors(f, t)
+    for f in ROOT.glob("products/*/simple/*.md"):
+        t = f.read_text()
+        s = stage_of(t)
+        if s not in SIMPLE_STAGES:
+            bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(SIMPLE_STAGES)}")
+        bad += effort_log_errors(f, t)
+        if s == "closed":
+            continue
+        if number(field(t, "Points")) > 8:
+            bad.append(f"{f.relative_to(ROOT)}: over 8 points ({number(field(t, 'Points'))}); escalate it to a full cycle")
+        bad += [f"{f.relative_to(ROOT)}: lane check not ticked: {line}" for line in SIMPLE_CHECK if not ticked(t, line)]
     for f in ROOT.glob("products/*/fast-lane/*.md"):
         if stage_of(f.read_text()) not in FAST_STAGES:
             bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(FAST_STAGES)}")
@@ -198,6 +245,16 @@ def check():
         if lint.returncode:
             print(lint.stdout)
         sys.exit(1)
+
+
+def effort_log_errors(f, t):
+    bad = []
+    for r in table_rows(t, "### Effort log"):
+        if len(r) >= 6 and r[4] and r[5]:
+            want = EFFORT_UNITS.get(r[4].lower())
+            if want is None or str(want) != r[5]:
+                bad.append(f"{f.relative_to(ROOT)}: effort log row '{r[0]}' has effort '{r[4]}' and units '{r[5]}' (low 1, medium 2, high 3, xhigh 5, max 8)")
+    return bad
 
 
 TOOLS = {
@@ -404,6 +461,12 @@ def cleanup(flag=None):
 
 CYCLE_STAGES = ["plan", "risk", "build", "verify", "gate", "release", "review", "done"]
 FAST_STAGES = ["build", "review", "done"]
+SIMPLE_STAGES = ["intake", "build", "prove", "look", "ship", "done", "closed"]
+SIMPLE_CHECK = ["Estimate is 5 to 8 points", "Easy to undo, behind a flag or a revert", "Touches no money, payments or billing",
+                "Touches no personal or sensitive data", "Touches no security setting", "No large user reach",
+                "Stays inside one area of the product"]
+PROOF_KINDS = {"screenshot": ".png", "output": ".log"}
+SIMPLE_BUDGET = 10
 EFFORT_UNITS = {"low": 1, "medium": 2, "high": 3, "xhigh": 5, "extra high": 5, "max": 8}
 
 
@@ -423,6 +486,21 @@ def first_word(v):
 
 def ticked(text, label):
     return bool(re.search(rf"^- \[[xX]\] {re.escape(label)}", text, re.M))
+
+
+def raw(text, label):
+    """The whole value after a label, slashes and all (field() treats ' / ' as an unfilled choice)."""
+    m = re.search(rf"^- {re.escape(label)}[^:\n]*:[ \t]*(.*)$", text, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def vendor(value):
+    return first_word(value) if first_word(value) in ("claude", "codex") else ""
+
+
+def over_budget_yes(text):
+    m = re.search(r"Over budget\?[^:\n]*:[ \t]*(.*)$", text, re.M)
+    return bool(m) and "yes" in m.group(1).lower()
 
 
 def stage_of(text):
@@ -449,6 +527,17 @@ def table_rows(text, heading):
     return rows if heading.startswith("|") else rows[1:]
 
 
+def put_rows(text, header, rows):
+    """Replace the data rows of the table whose header line starts with header."""
+    lines = text.split("\n")
+    i = next(n for n, line in enumerate(lines) if line.startswith(header))
+    j = i + 2
+    while j < len(lines) and lines[j].startswith("|"):
+        j += 1
+    lines[i + 2:j] = ["| " + " | ".join(r) + " |" for r in rows]
+    return "\n".join(lines)
+
+
 def effort_total(cycle_text):
     return sum(int(r[-1]) for r in table_rows(cycle_text, "### Effort log") if r and r[-1].isdigit())
 
@@ -466,6 +555,8 @@ def items(p):
             out.append(("cycle", re.search(r"[A-Z]+-C\d+", d.name).group(), d, stage_of((d / "cycle.md").read_text())))
     for f in sorted((p / "fast-lane").glob("*.md")):
         out.append(("fast lane", re.search(r"[A-Z]+-\d+", f.name).group(), f, stage_of(f.read_text())))
+    for f in sorted((p / "simple").glob("*.md")) if (p / "simple").exists() else []:
+        out.append(("simple", re.search(r"[A-Z]+-\d+", f.name).group(), f, stage_of(f.read_text())))
     for f in sorted((p / "incidents").glob("*.md")) if (p / "incidents").exists() else []:
         out.append(("incident", re.search(r"[A-Z]+-INC-\d+", f.name).group(), f, field(f.read_text(), "Status") or "open"))
     for f in sorted((p / "intake").glob("*.md")):
@@ -533,18 +624,217 @@ def fast_gate(f, current):
     return ["already done"]
 
 
-def advance(slug, item_id):
+def intake_points(t):
+    m = re.search(r"Points \(higher\):[ \t]*(\d+)", t)
+    return int(m.group(1)) if m else 0
+
+
+def simple_intake_gaps(t):
+    bad = []
+    if first_word(field(t, "Lane")) != "simple":
+        bad.append(f"section 3: Lane is '{field(t, 'Lane') or 'empty'}', not simple")
+    pts = intake_points(t)
+    if not 5 <= pts <= 8:
+        bad.append(f"section 3: Points is {pts or 'empty'}; the simple lane takes 5 to 8 points")
+    bad += [f"section 3a: a person ticks '{line}'" for line in SIMPLE_CHECK if not ticked(t, line)]
+    if not field(t, "Ticked by"):
+        bad.append("section 3a: 'Ticked by' needs the name of the person who ticked the lane check")
+    score = re.search(r"Final score:[ \t]*(\d+)", t)
+    if not score or int(score.group(1)) > 3:
+        bad.append("section 2b: the simple lane needs a final ambiguity score of 3 or less")
+    if not ticked(t, "Owner confirmed the route"):
+        bad.append("section 5: the owner ticks 'Owner confirmed the route and delegation'")
+    return bad
+
+
+def simple_name(f):
+    return re.match(r"\d{4}-\d\d-\d\d-[A-Z]+-\d+-(.+)\.md$", f.name).group(1)
+
+
+def simple_tree(slug, f, item_id):
+    return work_root() / "worktrees" / slug / f"{item_id}-{simple_name(f)}"
+
+
+def simple_budget(p):
+    return number(field((p / "overview.md").read_text(), "Effort budget per simple lane item")) or SIMPLE_BUDGET
+
+
+def criteria(t):
+    return [(r + [""] * 6)[:6] for r in table_rows(t, "| ID | Criterion")]
+
+
+def criteria_gaps(t):
+    rows = criteria(t)
+    bad = [] if 2 <= len(rows) <= 6 else [f"acceptance criteria: {len(rows)} listed; the simple lane needs 2 to 6"]
+    ids = [r[0] for r in rows]
+    for r in rows:
+        if not re.fullmatch(r"[A-Za-z0-9]+", r[0]) or ids.count(r[0]) > 1:
+            bad.append(f"{r[0] or '(empty)'}: each criterion needs its own ID of letters and digits")
+        if not {"given", "when", "then"} <= set(re.findall(r"[a-z]+", r[1].lower())):
+            bad.append(f"{r[0]}: Given / When / Then: the criterion needs all three")
+        if r[2].lower() not in PROOF_KINDS:
+            bad.append(f"{r[0]}: proof kind must be screenshot or output, not '{r[2]}'")
+    return bad
+
+
+def failed_twice(t):
+    fails = [r[2] for r in table_rows(t, "### Prove runs") if len(r) >= 4 and r[3].lower() == "fail"]
+    return sorted({c for c in fails if fails.count(c) >= 2})
+
+
+def simple_gate(f, current, tree=None):
+    t = f.read_text()
+    slug, item_id = f.parent.parent.name, re.search(r"[A-Z]+-\d+", f.name).group()
+    if current == "intake":
+        bad = criteria_gaps(t)
+        if not (ticked(t, "Criteria approved") and field(t, "Criteria approved by")):
+            bad.append("a person approves the criteria: tick 'Criteria approved' and write their name after 'Criteria approved by'")
+        pts = number(field(t, "Points"))
+        if not 5 <= pts <= 8:
+            bad.append(f"Points is {pts or 'empty'}; the simple lane takes 5 to 8 (over 8: escalate)")
+        return bad + [f"lane check not ticked: {line}" for line in SIMPLE_CHECK if not ticked(t, line)]
+    if current == "build":
+        return [] if vendor(raw(t, "Builder")) else ["name the Builder: Claude or Codex, then model and effort (process/3-delegate.md)"]
+    if current == "prove":
+        bad = [f"{c} failed twice, on different commits: move it to a full cycle with 'python3 -I tools/spiral.py escalate {slug} {item_id}'" for c in failed_twice(t)]
+        proof = f.parent / f"{item_id}-proof"
+        rows = criteria(t)
+        for r in rows:
+            if r[4].lower() != "pass":
+                bad.append(f"{r[0]}: no passing run; run 'python3 -I tools/spiral.py prove {slug} {item_id}'")
+            elif not (f.parent / r[3]).is_file():
+                bad.append(f"{r[0]}: proof file '{r[3]}' is missing")
+        commits = {r[5] for r in rows}
+        commit = commits.pop() if len(commits) == 1 else ""
+        if not commit:
+            bad.append("the criteria did not all run on one commit: run prove again")
+        wt = Path(tree) if tree else simple_tree(slug, f, item_id)
+        head = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip() if wt.is_dir() else ""
+        if not head:
+            bad.append(f"No worktree at {wt}: pass the worktree path: advance {slug} {item_id} <worktree>")
+        elif commit and head != commit:
+            bad.append(f"the worktree is at {head}, not the proved commit {commit}: run prove again")
+        review = proof / "review.md"
+        if not review.exists():
+            bad.append(f"{item_id}-proof/review.md: no code review yet (process/simple-lane.md)")
+        else:
+            rt = review.read_text()
+            rc = field(rt, "Commit reviewed")
+            if not commit or len(rc) < 7 or not (rc.startswith(commit) or commit.startswith(rc)):
+                bad.append(f"review.md: the commit reviewed ({rc or 'empty'}) is not the proved commit ({commit or 'none'})")
+            rv, bv = vendor(raw(rt, "Reviewer")), vendor(raw(t, "Builder"))
+            if not rv or not bv or rv == bv:
+                bad.append("review.md: the reviewer must be from the other vendor than the builder (Claude or Codex, process/3-delegate.md)")
+            open_ = [r[0] for r in table_rows(rt, "| ID | Finding") if len(r) >= 5 and r[0] and not r[3].lower().startswith("no") and not r[4].lower().startswith("yes")]
+            if open_:
+                bad.append("review.md: blocking findings not marked fixed: " + ", ".join(open_))
+        if not number(field(t, "Actual points")):
+            bad.append("Actual points: the builder records them")
+        return bad
+    if current == "look":
+        return [] if field(t, "Looked at and merged by") else ["a person's name after 'Looked at and merged by': they check each criterion against its proof and merge"]
+    if current == "ship":
+        bad = [] if ticked(t, "Rollback tried") else ["tick 'Rollback tried' after a person turned the flag off once and the feature went away"]
+        return bad + ([] if field(t, "Flag on for everyone") else ["'Flag on for everyone' needs the date"])
+    return [f"already {current}"]
+
+
+def prove(slug, item_id, tree=None):
+    import os
+    p, kind, f = find_item(slug, item_id)
+    if kind != "simple":
+        fail(f"{item_id} is a {kind}; prove is for simple lane items.")
+    t = f.read_text()
+    if stage_of(t) != "prove":
+        fail(f"{item_id} is at {stage_of(t)}. prove runs at the prove stage; advance it there first.")
+    cmd = raw((p / "overview.md").read_text(), "Acceptance test command")
+    if not cmd:
+        fail(f"products/{slug}/overview.md has no '- Acceptance test command:' value (process/simple-lane.md).")
+    wt = Path(tree) if tree else simple_tree(slug, f, item_id)
+    if not wt.is_dir():
+        fail(f"No worktree at {wt}. Run checkout, or pass the worktree path: prove {slug} {item_id} <path>")
+    if git("status", "--porcelain", cwd=wt):
+        fail(f"{wt} has uncommitted changes. Commit first, so the proof belongs to a commit.")
+    sha = git("rev-parse", "--short=12", "HEAD", cwd=wt)
+    when = int(git("show", "-s", "--format=%ct", "HEAD", cwd=wt))
+    rows = criteria(t)
+    if not rows:
+        fail(f"{item_id} has no acceptance criteria.")
+    proof = f.parent / f"{item_id}-proof"
+    proof.mkdir(exist_ok=True)
+    if not (proof / "review.md").exists():
+        (proof / "review.md").write_text((ROOT / "templates" / "simple-review.md").read_text().replace("<short title>", f"{item_id} {simple_name(f)}"))
+    out, runs, failed = [], [], False
+    for r in rows:
+        ext = PROOF_KINDS.get(r[2].lower())
+        if not ext:
+            fail(f"{r[0]}: proof kind must be screenshot or output.")
+        target = proof / f"{r[0]}{ext}"
+        if ext == ".png" and target.exists():
+            target.unlink()
+        env = {**os.environ, "SPIRAL_CRITERION": r[0], "SPIRAL_PROOF_FILE": str(target), "SPIRAL_PROOF_DIR": str(proof), "SPIRAL_COMMIT": sha}
+        res = subprocess.run(cmd, shell=True, cwd=wt, env=env, capture_output=True, text=True)
+        log = f"Criterion: {r[0]}\nCommit: {sha}\nCommand: {cmd}\nExit code: {res.returncode}\n\n{res.stdout}{res.stderr}"
+        ok, note = res.returncode == 0, ""
+        if ext == ".png":
+            (proof / f"{r[0]}.log").write_text(log)
+            if ok and not (target.exists() and target.stat().st_mtime >= when):
+                ok, note = False, " (no screenshot at SPIRAL_PROOF_FILE newer than the commit)"
+        else:
+            target.write_text(log)
+        result = "pass" if ok else "fail"
+        failed = failed or not ok
+        out.append([r[0], r[1], r[2], f"{item_id}-proof/{target.name}", result, sha])
+        runs.append([TODAY, sha, r[0], result])
+        print(f"{r[0]} {result}{note}")
+    t = put_rows(t, "| ID | Criterion", out)
+    t = put_rows(t, "| Date | Commit | Criterion", table_rows(t, "### Prove runs") + runs)
+    f.write_text(t)
+    print(f"Commit {sha}. Proof in {proof.relative_to(ROOT).as_posix()}/. Next: the code review on this commit, then advance.")
+    if failed:
+        sys.exit(1)
+
+
+def escalate(slug, item_id):
+    p, kind, f = find_item(slug, item_id)
+    if kind != "simple":
+        fail(f"{item_id} is a {kind}; escalate is for simple lane items.")
+    t = f.read_text()
+    if stage_of(t) in ("done", "closed"):
+        fail(f"{item_id} is {stage_of(t)}; only an open simple lane item can be escalated.")
+    _, code = product(slug)
+    d, cid = make_cycle(p, code, simple_name(f))
+    linear_note(f, f"Escalated to full cycle {cid} (spiral)", "closed")
+    t = re.sub(r"^- Stage: \w+", f"- Stage: closed\n- Escalated to: {cid}", t, count=1, flags=re.M)
+    (d / f.name).write_text(t)
+    f.unlink()
+    proof = f.parent / f"{item_id}-proof"
+    carried = f"`{f.name}`"
+    if proof.exists():
+        shutil.move(str(proof), str(d / proof.name))
+        carried += f" and `{proof.name}/`"
+    c = (d / "cycle.md").read_text()
+    c = re.sub(r"^- Linear:.*$", lambda m: m.group(0) + f"\n- Escalated from: {item_id} (simple lane; {carried} in this folder)", c, count=1, flags=re.M)
+    rows = [[f"{item_id} run {r[0]}"] + r[1:] for r in table_rows(t, "### Effort log") if any(r)]
+    c = put_rows(c, "| Run | Role", table_rows(c, "### Effort log") + rows)
+    (d / "cycle.md").write_text(c)
+    print(f"{item_id} escalated to {cid}: {d.relative_to(ROOT).as_posix()}/ holds the item file and its proof. Next: plan the cycle (process/4-plan.md). The branch keeps its name.")
+
+
+def advance(slug, item_id, tree=None):
     p, kind, path = find_item(slug, item_id)
     if kind == "cycle":
         main, stages, check_fn = path / "cycle.md", CYCLE_STAGES, cycle_gate
     elif kind == "fast lane":
         main, stages, check_fn = path, FAST_STAGES, fast_gate
+    elif kind == "simple":
+        main, stages, check_fn = path, SIMPLE_STAGES, simple_gate
     else:
-        fail(f"{item_id} is an {kind}; only cycles and fast lane items have stages.")
+        fail(f"{item_id} is an {kind}; only cycles, simple lane items and fast lane items have stages.")
     cur = stage_of(main.read_text())
     if cur not in stages:
         fail(f"{main.relative_to(ROOT)} has no valid '- Stage:' line.")
-    missing = check_fn(path, cur)
+    missing = check_fn(path, cur, tree) if kind == "simple" else check_fn(path, cur)
     if missing:
         print(f"{item_id} stays at {cur}. Missing:")
         for m in missing:
@@ -554,6 +844,11 @@ def advance(slug, item_id):
     if kind == "cycle" and nxt == "release" and not (path / "release.md").exists():
         nxt = "review"
     set_stage(main, nxt)
+    if kind == "simple" and nxt == "done":
+        t = main.read_text()
+        units = f"{effort_total(t)} of {simple_budget(p)}"
+        main.write_text(re.sub(r"^- Total units:[ \t]*(\d+ of \d+)?[ \t]*", f"- Total units: {units}            ", t, count=1, flags=re.M))
+        print(f"Total effort units: {units}.")
     print(f"{item_id}: {cur} -> {nxt}")
     linear_note(main, f"Stage: {cur} -> {nxt} (spiral)", nxt)
 
@@ -561,7 +856,9 @@ def advance(slug, item_id):
 def product_summary(p, code):
     ov = (p / "overview.md").read_text()
     active = [(i, path, s) for k, i, path, s in items(p) if k == "cycle" and s != "done"]
+    simple = [(i, path, s) for k, i, path, s in items(p) if k == "simple" and s not in ("done", "closed")]
     points = sum(number(field((path / "cycle.md").read_text(), "Total points this cycle")) for i, path, s in active)
+    points += sum(number(field(path.read_text(), "Points")) for i, path, s in simple)
     units = sum(effort_total((path / "cycle.md").read_text()) for i, path, s in active)
     budget = number(field(ov, "Effort budget per cycle"))
     last_gate = ""
@@ -573,14 +870,15 @@ def product_summary(p, code):
     top = max(risks, key=lambda r: int(r[4]), default=None)
     incidents = [i for k, i, path, s in items(p) if k == "incident" and s != "closed"]
     return {"owner": field(ov, "Owner"), "active": ", ".join(f"{i} {s}" for i, path, s in active) or "none",
+            "simple": ", ".join(f"{i} {s}" for i, path, s in simple) or "none",
             "points": points, "units": units, "budget": budget, "last_gate": last_gate or "none yet",
             "top_risk": f"{top[0]} {top[1]} ({top[4]})" if top else "", "top_score": int(top[4]) if top else 0,
             "incidents": ", ".join(incidents)}
 
 
 def board():
-    rows = ["| Product (code) | Owner | Active cycles (stage) | Last gate | Top open risk (score) | Points in progress | Effort units / budget per cycle | Open incidents | Waiting on a person |",
-            "|----------------|-------|-----------------------|-----------|-----------------------|--------------------|---------------------------------|----------------|---------------------|"]
+    rows = ["| Product (code) | Owner | Active cycles (stage) | Simple lane items (stage) | Last gate | Top open risk (score) | Points in progress | Effort units / budget per cycle | Open incidents | Waiting on a person |",
+            "|----------------|-------|-----------------------|---------------------------|-----------|-----------------------|--------------------|---------------------------------|----------------|---------------------|"]
     waiting = {}
     for e in inbox_entries():
         waiting[e[2]] = waiting.get(e[2], 0) + 1
@@ -589,7 +887,7 @@ def board():
             continue
         _, code = product(p.name)
         s = product_summary(p, code)
-        rows.append(f"| {p.name} ({code}) | {s['owner']} | {s['active']} | {s['last_gate']} | {s['top_risk']} | {s['points']} | {s['units']} / {s['budget'] or 'not set'} | {s['incidents']} | {waiting.get(p.name, 0)} |")
+        rows.append(f"| {p.name} ({code}) | {s['owner']} | {s['active']} | {s['simple']} | {s['last_gate']} | {s['top_risk']} | {s['points']} | {s['units']} / {s['budget'] or 'not set'} | {s['incidents']} | {waiting.get(p.name, 0)} |")
         bl = p / "backlog.md"
         lines = [f"| {i} | {k} | {s_} | `{path.relative_to(ROOT).as_posix()}` |" for k, i, path, s_ in items(p) if s_ not in ("done", "closed", "routed")]
         replace_block(bl, "items", "| ID | Kind | Stage or status | File |\n|----|------|-----------------|------|\n" + "\n".join(lines), "## Open items (generated by `tools/spiral.py board`; do not edit)")
@@ -641,8 +939,18 @@ def inbox_entries():
                     ask = (2, "say go for the next release stage")
                 if s == "review" and first_word(field(t, "Gate decision")) not in ("go", "change", "stop"):
                     ask = (3, "make the gate decision (go, change or stop)")
-                if budget and effort_total(t) > budget and "yes" not in field(t, "Over budget").lower():
+                if budget and effort_total(t) > budget and not over_budget_yes(t):
                     out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {budget} units)", main))
+            if kind == "simple" and s not in ("done", "closed"):
+                if s == "intake" and criteria(t) and not (ticked(t, "Criteria approved") and field(t, "Criteria approved by")):
+                    ask = (3, "approve the acceptance criteria")
+                if s == "look" and not field(t, "Looked at and merged by"):
+                    ask = (4, "check each criterion against its proof, then merge")
+                if s == "ship":
+                    ask = (2, "turn the flag off once to try the rollback, then on for everyone")
+                sb = simple_budget(p)
+                if effort_total(t) > sb and not over_budget_yes(t):
+                    out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {sb} units)", main))
             if ask:
                 out.append((ask[0], -risk, p.name, i, ask[1], main))
     return sorted(out)
@@ -693,7 +1001,8 @@ def process_eval(cmd, answers=None):
 
 LINEAR_URL = "https://api.linear.app/graphql"
 STAGE_TO_STATE = {"intake": "backlog", "plan": "unstarted", "risk": "unstarted", "build": "started", "verify": "started",
-                  "gate": "started", "release": "started", "review": "started", "done": "completed", "closed": "completed"}
+                  "gate": "started", "release": "started", "review": "started", "prove": "started", "look": "started",
+                  "ship": "started", "done": "completed", "closed": "completed"}
 
 
 def linear_query(query, variables=None):
@@ -868,7 +1177,7 @@ def linear(cmd="check", *args):
 
 
 COMMANDS = {"new-product": new_product, "new-intake": new_intake, "new-cycle": new_cycle,
-            "new-fast-lane": new_fast_lane, "new-incident": new_incident, "new-nightly": new_nightly, "check": check,
+            "new-fast-lane": new_fast_lane, "new-simple": new_simple, "prove": prove, "escalate": escalate, "new-incident": new_incident, "new-nightly": new_nightly, "check": check,
             "tools": tools, "checkout": checkout, "cleanup": cleanup, "scratch": scratch,
             "advance": advance, "board": board, "inbox": inbox, "process-eval": process_eval, "linear": linear}
 

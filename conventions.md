@@ -23,6 +23,7 @@ Numbers only go up and are never reused. Use the item ID in branch names, commit
 - Intake: `products/<slug>/intake/<YYYY-MM-DD>-<ID>-<short-name>.md`
 - Cycle: `products/<slug>/cycles/<YYYY-MM-DD>-<cycle ID>-<short-name>/` (the whole `templates/cycle/` folder)
 - Fast lane: `products/<slug>/fast-lane/<YYYY-MM-DD>-<ID>-<short-name>.md`
+- Simple lane: `products/<slug>/simple/<YYYY-MM-DD>-<ID>-<short-name>.md`, with its proof files in `products/<slug>/simple/<ID>-proof/`. The ID is a backlog ID.
 - Incident: `products/<slug>/incidents/<YYYY-MM-DD>-<ID>-<short-name>.md`
 - Dates are ISO (`YYYY-MM-DD`) and in Asia/Ho_Chi_Minh time unless a product says otherwise. Names sort by date.
 - Short names: lowercase, hyphens, 2 to 5 words.
@@ -32,7 +33,7 @@ Numbers only go up and are never reused. Use the item ID in branch names, commit
 - Worktree and scratch paths follow the ID, so one task's code and files are easy to find and remove together (`AGENTS.md`).
 
 ## Linear
-- Each product's overview names its Linear team key and project. One Linear issue per intake, cycle, fast lane item and incident, titled with the item ID.
+- Each product's overview names its Linear team key and project. One Linear issue per intake, cycle, simple lane item, fast lane item and incident, titled with the item ID.
 - The item file holds `- Linear: <issue ID> <url> id=<uuid>`, written only by `linear sync`. The file is the record; Linear is the team's view.
 
 ## Ownership
@@ -51,6 +52,6 @@ Risk registers, decision logs, the debate log, the bake-off record and lessons l
 ## Template owners
 | Area | Owner | Last reviewed |
 |------|-------|---------------|
-| process/ | | |
-| templates/ | | |
-| shared/ | | |
+| process/ | | 2026-12-18 |
+| templates/ | | 2026-12-18 |
+| shared/ | | 2026-12-18 |
