@@ -4,6 +4,9 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 3.3.4 (2026-12-17)
+- Fix: the repo tracks an empty `products/.keep`, so a fresh clone has a `products/` folder and `check` no longer reports `process/portfolio.md:3: missing products/` on CI. `board`, `inbox`, `check`, `cleanup` and `linear` skip it, because they only read folders with an `overview.md` (or, in `cleanup`, the repos folder). Tests now create `products/.keep` before each run, so every test checks that no command treats it as a product.
+
 ## 3.3.3 (2026-12-17)
 - Fix: `table_rows` dropped the first data row of tables whose heading is the header row itself (`| ID | Level` in test plans, `| ID | Risk` in risk registers). `advance` at build missed a red first test case and read a one-row test plan as "no test cases listed", `inbox` did not ask for approval of a one-row test plan, and `board` missed the first risk. Effort log tables were not affected. New tests cover both table styles.
 

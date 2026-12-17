@@ -62,6 +62,8 @@ class Base(unittest.TestCase):
         shutil.copytree(SRC, self.ws, ignore=shutil.ignore_patterns("archive", "products", "__pycache__", ".git"))
         for old in (SRC / "archive").iterdir() if (SRC / "archive").exists() else []:
             (self.ws / "archive" / old.name).mkdir(parents=True)
+        (self.ws / "products").mkdir()
+        (self.ws / "products" / ".keep").write_text("")  # as in a fresh clone; no command may treat it as a product
         run(self.ws, "new-product", "customer-portal", "CP", "Khanh")
         self.p = self.ws / "products" / "customer-portal"
 
