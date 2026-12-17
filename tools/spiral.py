@@ -464,7 +464,7 @@ FAST_STAGES = ["build", "review", "done"]
 SIMPLE_STAGES = ["intake", "build", "prove", "look", "ship", "done", "closed"]
 SIMPLE_CHECK = ["Estimate is 5 to 8 points", "Easy to undo, behind a flag or a revert", "Touches no money, payments or billing",
                 "Touches no personal or sensitive data", "Touches no security setting", "No large user reach",
-                "Stays inside one area of the product"]
+                "Stays inside one area of the product", "A new feature or a change to one, not a bug fix"]
 PROOF_KINDS = {"screenshot": ".png", "output": ".log"}
 SIMPLE_BUDGET = 10
 EFFORT_UNITS = {"low": 1, "medium": 2, "high": 3, "xhigh": 5, "extra high": 5, "max": 8}

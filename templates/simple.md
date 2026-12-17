@@ -23,6 +23,7 @@ Flow and rules: `process/simple-lane.md`. Stages change only through `advance`.
 - [ ] Touches no security setting
 - [ ] No large user reach (a person's judgment; no number is set)
 - [ ] Stays inside one area of the product
+- [ ] A new feature or a change to one, not a bug fix
 - Ticked by (a person):
 
 ## Acceptance criteria

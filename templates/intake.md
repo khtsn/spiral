@@ -72,7 +72,7 @@ Hard stops, whatever the total:
 - Lane (fast lane, simple, full cycle or split):
   - Fast lane: 3 points or less, easy to undo, no money, data, security setting or many users
   - Simple: the default for features of 5 to 8 points, when a person ticks every line of 3a (`process/simple-lane.md`)
-  - Full cycle: over 8 points, or 5 to 8 points with any line of 3a unticked (prototype step required)
+  - Full cycle: over 8 points, a 5 to 8 point bug fix, or 5 to 8 points with any line of 3a unticked (prototype step required)
   - Split: 21 points
 - Top risk:
 - Priority vs that product's backlog (above or below which item):
@@ -86,6 +86,7 @@ A person ticks every line, or the item goes to a full cycle. An agent never tick
 - [ ] Touches no security setting
 - [ ] No large user reach (a person's judgment; no number is set)
 - [ ] Stays inside one area of the product
+- [ ] A new feature or a change to one, not a bug fix
 - Ticked by (a person):
 
 ## 3b. UI check
