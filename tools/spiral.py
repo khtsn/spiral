@@ -444,7 +444,9 @@ def table_rows(text, heading):
             break
         if line.startswith("|") and not line.startswith("|-"):
             rows.append([c.strip() for c in line.strip().strip("|").split("|")])
-    return rows[1:]
+    # A heading such as "### Effort log" sits above the table, so the header row is in rows.
+    # A heading such as "| ID | Level" is the start of the header row itself, so it is not.
+    return rows if heading.startswith("|") else rows[1:]
 
 
 def effort_total(cycle_text):

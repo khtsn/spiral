@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import shutil
@@ -12,6 +13,13 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent
 
 
+def load_spiral():
+    spec = importlib.util.spec_from_file_location("spiral", SRC / "tools" / "spiral.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def run(ws, *args, env=None, ok=True):
     r = subprocess.run([sys.executable, "-I", str(ws / "tools" / "spiral.py"), *args], cwd=ws, capture_output=True, text=True,
                        env={**os.environ, **(env or {})})
@@ -24,6 +32,27 @@ def fill(path, old, new):
     t = path.read_text()
     assert old in t, (path, old)
     path.write_text(t.replace(old, new, 1))
+
+
+class TableRows(unittest.TestCase):
+    TP = "| ID | Level | Then | Status (red / green) |\n|----|-------|------|----------------------|\n"
+    EL = "### Effort log (units)\n| Run | Role | Effort | Units |\n|-----|------|--------|-------|\n"
+
+    def test_header_heading_keeps_first_row(self):
+        s = load_spiral()
+        one = self.TP + "| BR-A1 | acceptance | ok | red |\n"
+        self.assertEqual(s.table_rows(one, "| ID | Level"), [["BR-A1", "acceptance", "ok", "red"]])
+        two = one + "| BR-A2 | unit | ok | green |\n"
+        self.assertEqual([r[0] for r in s.table_rows(two, "| ID | Level")], ["BR-A1", "BR-A2"])
+        self.assertEqual(s.table_rows(self.TP, "| ID | Level"), [])
+
+    def test_heading_above_table_keeps_first_row(self):
+        s = load_spiral()
+        one = self.EL + "| 1 | build | high | 3 |\n"
+        self.assertEqual(s.table_rows(one, "### Effort log"), [["1", "build", "high", "3"]])
+        two = one + "| 2 | review | low | 1 |\n\n- Total units:\n"
+        self.assertEqual([r[0] for r in s.table_rows(two, "### Effort log")], ["1", "2"])
+        self.assertEqual(s.effort_total(two), 4)
 
 
 class Base(unittest.TestCase):
@@ -59,6 +88,31 @@ class Workspace(Base):
         r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
         self.assertIn("no test cases", r.stdout)
 
+    def test_build_gate_reads_first_test_row(self):
+        run(self.ws, "new-cycle", "customer-portal", "export-csv")
+        d = first(self.p / "cycles")
+        fill(d / "cycle.md", "- Stage: plan", "- Stage: build")
+        sep = "|----|-------|-----------------------------------|-------|------|------|----------------------|"
+        fill(d / "test-plan.md", sep, sep + "\n| CP-1 | acceptance | export | a cycle | export | a file | red |\n| CP-2 | unit | rows | rows | export | all rows | green |")
+        r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
+        self.assertIn("still red: CP-1", r.stdout)
+        fill(d / "test-plan.md", "| a file | red |", "| a file | green |")
+        self.assertIn("build -> verify", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
+
+    def test_build_gate_accepts_one_row_test_plan(self):
+        run(self.ws, "new-cycle", "customer-portal", "export-csv")
+        d = first(self.p / "cycles")
+        fill(d / "cycle.md", "- Stage: plan", "- Stage: build")
+        sep = "|----|-------|-----------------------------------|-------|------|------|----------------------|"
+        fill(d / "test-plan.md", sep, sep + "\n| CP-1 | acceptance | export | a cycle | export | a file | green |")
+        self.assertIn("build -> verify", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
+
+    def test_board_shows_first_risk(self):
+        sep = "|----|------|------------------|--------------|-------|-------|------------|--------|--------------|--------------|"
+        fill(self.p / "risk-register.md", sep, sep + "\n| R1 | data loss | 3 | 5 | 15 | Khanh | backups | open | C001 | |")
+        run(self.ws, "board")
+        self.assertIn("R1 data loss (15)", (self.ws / "portfolio.md").read_text())
+
     def test_gate_needs_signature_and_shows_in_inbox(self):
         run(self.ws, "new-cycle", "customer-portal", "export-csv")
         d = first(self.p / "cycles")
@@ -92,9 +146,10 @@ class Workspace(Base):
     def test_check_catches_bad_effort_units(self):
         run(self.ws, "new-cycle", "customer-portal", "export-csv")
         d = first(self.p / "cycles")
-        fill(d / "cycle.md", "|-----|------|-------|-------|--------|-------|", "|-----|------|-------|-------|--------|-------|\n| 1 | build | Claude | Opus 5.5 | high | 5 |")
+        fill(d / "cycle.md", "|-----|------|-------|-------|--------|-------|", "|-----|------|-------|-------|--------|-------|\n| 1 | build | Claude | Opus 5.5 | high | 5 |\n| 2 | review | Claude | Opus 5.5 | low | 1 |")
         r = run(self.ws, "check", ok=False)
-        self.assertIn("effort log", r.stdout)
+        self.assertIn("effort log row '1'", r.stdout)
+        self.assertNotIn("effort log row '2'", r.stdout)
 
     def test_process_eval_scoring(self):
         cases = json.loads((self.ws / "shared/process-evals/cases.json").read_text())
