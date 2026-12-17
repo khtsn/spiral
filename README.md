@@ -8,7 +8,7 @@ Process version: see `CHANGELOG.md`. Naming and IDs: see `conventions.md`.
 | Step | What happens | Read |
 |------|--------------|------|
 | 1 Intake | Restate and sharpen the request, ask Socratic questions, score ambiguity | `process/1-intake.md` |
-| 2 Route and estimate | Pick the product, score Fibonacci points, choose fast lane, full cycle or split | `process/2-route-estimate.md` |
+| 2 Route and estimate | Pick the product, score Fibonacci points, choose fast lane, simple lane (the default for features of 5 to 8 points), full cycle or split | `process/2-route-estimate.md` |
 | 3 Delegate | Assign agent roles; pick Codex or Claude, model and effort | `process/3-delegate.md` |
 | 4 Plan | Objectives, how-well targets, eval thresholds, approved test plan | `process/4-plan.md` |
 | 5 Risk and prototype | Rank risks, build a throwaway prototype, debate big decisions | `process/5-risk-prototype.md` |
@@ -18,7 +18,7 @@ Process version: see `CHANGELOG.md`. Naming and IDs: see `conventions.md`.
 | 9 Release and watch | Staged rollout behind a flag, numeric rollback triggers, a person says go | `process/9-release-watch.md` |
 | 10 Review | Estimates vs actuals, how-well vs real values, effort spent, logs, portfolio | `process/10-review.md` |
 
-Small, low-risk items: `process/fast-lane.md`. Production problems: `process/incident.md`. Trying the process on one product first: `process/pilot.md`. Testing the process itself: `process/process-evals.md`. Scheduled cleanup on request: `process/nightly-audit.md`. Many products at once: `process/portfolio.md`. UI products without a design system: `process/design-system-generation.md`.
+Small, low-risk items: `process/fast-lane.md`. Features of 5 to 8 points that pass the lane check take the simple lane by default, in five stages instead of steps 3 to 10: `process/simple-lane.md`. Production problems: `process/incident.md`. Trying the process on one product first: `process/pilot.md`. Testing the process itself: `process/process-evals.md`. Scheduled cleanup on request: `process/nightly-audit.md`. Many products at once: `process/portfolio.md`. UI products without a design system: `process/design-system-generation.md`.
 
 ## Principles
 - Risk drives scope: the riskiest open item decides what the next cycle builds.
@@ -42,6 +42,7 @@ spiral/
   templates/
     intake.md          one per request
     fast-lane.md       one per small item
+    simple.md          one per simple lane item (simple-review.md for its code review)
     nightly-audit.md   one per product that asks for a nightly audit
     cycle/             copy the whole folder for each cycle
     product/           copy the whole folder for each new product

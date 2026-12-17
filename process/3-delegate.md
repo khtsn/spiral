@@ -2,7 +2,7 @@
 
 Each part of the work goes to an agent role or a person, recorded in the intake file's delegation table. A person confirms the route before work starts.
 
-Every delegated part names the agent (Codex or Claude), the model, the effort level and fast mode, from the role's class below. The classes are the owner's choice (`shared/decision-log.md`, process 3.5.0), not a bake-off result. Settings are pinned for the cycle. When an agent fails twice, step up as section 5 says, then send the item back to intake.
+Every delegated part names the agent (Codex or Claude), the model, the effort level and fast mode, from the role's class below. Simple lane items skip this step: the build uses the default for its class, and one effort log per item counts against the simple lane budget (`process/simple-lane.md`). The classes are the owner's choice (`shared/decision-log.md`, process 3.5.0), not a bake-off result. Settings are pinned for the cycle. When an agent fails twice, step up as section 5 says, then send the item back to intake.
 
 ## Choosing the agent, model and effort
 
@@ -62,6 +62,7 @@ Agent spend is counted in effort units, not money. Each agent run adds the units
 | Prototype | Code, prose and judgment | Includes agent behaviour tests |
 | Build (TDD) | Code, prose and judgment | |
 | Code review | Review and design panel | |
+| Simple lane code review (`process/simple-lane.md`, prove stage) | Review and design panel, one runner only, from the other vendor than the builder | Builder on Claude: Codex / `gpt-6.3-astra`. Builder on Codex: Claude / Opus 5.5 / high / on. One review, not a panel or a debate |
 | Comment reviewer (verify) | Review and design panel | |
 | Debate (`templates/cycle/debate.md`) | Review and design panel | |
 | Design-system draft (`process/design-system-generation.md`) | Review and design panel | Reading only |

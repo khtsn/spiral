@@ -6,8 +6,8 @@ One line per product or project. Update at every gate decision. Review weekly ac
 Built from the product files by `tools/spiral.py board`. Do not edit between the markers.
 
 <!-- board:start -->
-| Product (code) | Owner | Active cycles (stage) | Last gate | Top open risk (score) | Points in progress | Effort units / budget per cycle | Open incidents | Waiting on a person |
-|----------------|-------|-----------------------|-----------|-----------------------|--------------------|---------------------------------|----------------|---------------------|
+| Product (code) | Owner | Active cycles (stage) | Simple lane items (stage) | Last gate | Top open risk (score) | Points in progress | Effort units / budget per cycle | Open incidents | Waiting on a person |
+|----------------|-------|-----------------------|---------------------------|-----------|-----------------------|--------------------|---------------------------------|----------------|---------------------|
 <!-- board:end -->
 
 ## Weekly portfolio review

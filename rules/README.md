@@ -22,7 +22,7 @@ Short rules that people and agents follow on every product. A product's own fold
 | writing.md | Unslop writing rule and its lint | 6 Build, 7 Verify | | |
 | developer-friendly.md | Clone to green in 30 minutes; code slop to reject; checks for it | 4 Plan, 6 Build, 7 Verify | | |
 | user-friendly.md | Main task done unaided; UI slop to reject; accessibility and token checks | 1 Intake, 4 Plan, 6 Build, 7 Verify | | |
-| prove-it-works.md | Verify against the real thing before calling anything done | 7 Verify, 8 Eval gate | | |
+| prove-it-works.md | Verify against the real thing before calling anything done | 7 Verify, 8 Eval gate, simple lane prove | | 2026-12-18 |
 | no-prose.md | Agent-facing rules become checks; prose kept only if ablation shows it helps | 7 Verify, quarterly | | 2026-12-17 |
 | git-and-reviews.md | Branches, commits, pull requests, review checklist | 6 Build, 7 Verify | | |
 | coding-standards/typescript.md | TypeScript: types over casts, boundary validation, exhaustiveness | 6 Build, 7 Verify | | |

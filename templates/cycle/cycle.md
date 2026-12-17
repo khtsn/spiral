@@ -48,7 +48,7 @@ Check each agent risk:
 - [ ] Cost per run and at scale
 - [ ] Drift after model or data changes
 
-## 2b. Prototype (required for 5-13 points, new user flows, new agent behaviour or unclear requirements)
+## 2b. Prototype (required in a full cycle for 5-13 points, new user flows, new agent behaviour or unclear requirements)
 - Top risks tested:
 - Kind: UI mock / agent test / technical test
 - Time limit (half a day to 1 day):
