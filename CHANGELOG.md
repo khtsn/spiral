@@ -4,6 +4,9 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 3.3.2 (2026-12-17)
+- Fix: `board` writes backlog file paths with forward slashes, and `linear sync` sends them the same way in issue descriptions. On Windows they were written as `products\<slug>\...`, so `check` on Linux CI reported the backlog links as missing. Two tests cover it.
+
 ## 3.3.1 (2026-12-17)
 - Tests: `tools/test_spiral.py` skips `.keep` and other dotfiles when it picks the cycle or intake a test just created. On Windows 4 tests opened `.keep` instead and failed (3 errors, 1 failure). Test-only change.
 
