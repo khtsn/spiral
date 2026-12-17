@@ -4,6 +4,9 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 3.3.1 (2026-12-17)
+- Tests: `tools/test_spiral.py` skips `.keep` and other dotfiles when it picks the cycle or intake a test just created. On Windows 4 tests opened `.keep` instead and failed (3 errors, 1 failure). Test-only change.
+
 ## 3.3.0 (2026-12-17)
 - Stages are enforced: cycles and fast lane items carry a `- Stage:` line, and `advance` moves them only when the proof for the step is in place (approved test plan, no red tests, comment review ticked, signed eval gate, release outcome, gate decision).
 - `board` builds the portfolio status table and each backlog's open items from the files. `inbox` lists everything waiting on a person, riskiest first.
