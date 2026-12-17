@@ -48,7 +48,7 @@ class Workspace(Base):
 
     def test_cycle_stages_need_proof(self):
         run(self.ws, "new-cycle", "customer-portal", "export-csv")
-        d = next((self.p / "cycles").iterdir())
+        d = first(self.p / "cycles")
         r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
         self.assertIn("Reviewed and approved", r.stdout)
         fill(d / "test-plan.md", "- [ ] Reviewed and approved", "- [x] Reviewed and approved")
@@ -61,7 +61,7 @@ class Workspace(Base):
 
     def test_gate_needs_signature_and_shows_in_inbox(self):
         run(self.ws, "new-cycle", "customer-portal", "export-csv")
-        d = next((self.p / "cycles").iterdir())
+        d = first(self.p / "cycles")
         fill(d / "cycle.md", "- Stage: plan", "- Stage: gate")
         fill(d / "eval-report.md", "- Result: pass / pass with conditions / fail", "- Result: pass")
         self.assertIn("sign the eval gate", run(self.ws, "inbox").stdout)
@@ -82,7 +82,7 @@ class Workspace(Base):
 
     def test_check_catches_bad_effort_units(self):
         run(self.ws, "new-cycle", "customer-portal", "export-csv")
-        d = next((self.p / "cycles").iterdir())
+        d = first(self.p / "cycles")
         fill(d / "cycle.md", "|-----|------|-------|-------|--------|-------|", "|-----|------|-------|-------|--------|-------|\n| 1 | build | Claude | Opus 5.5 | high | 5 |")
         r = run(self.ws, "check", ok=False)
         self.assertIn("effort log", r.stdout)
@@ -95,6 +95,11 @@ class Workspace(Base):
         bad = self.tmp / "bad.json"
         bad.write_text(json.dumps({c["id"]: {"route": "fast-lane"} for c in cases}))
         self.assertNotEqual(run(self.ws, "process-eval", "score", str(bad), ok=False).returncode, 0)
+
+
+def first(folder):
+    """The one item in a folder, skipping .keep and other dotfiles."""
+    return next(x for x in sorted(folder.iterdir()) if not x.name.startswith("."))
 
 
 class FakeLinear(BaseHTTPRequestHandler):
@@ -152,7 +157,7 @@ class Linear(Base):
         run(self.ws, "new-intake", "customer-portal", "export-csv")
         self.assertIn("would create", run(self.ws, "linear", "sync", env=self.env).stdout)
         self.assertIn("-> ENG-", run(self.ws, "linear", "sync", "--apply", env=self.env).stdout)
-        f = next((self.p / "intake").iterdir())
+        f = first(self.p / "intake")
         self.assertIn("- Linear: ENG-", f.read_text())
         run(self.ws, "check")
         run(self.ws, "linear", "pull", env=self.env)
