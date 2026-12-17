@@ -3,7 +3,7 @@
 Procedure: `rules/no-comments.md`.
 
 - Scope (files, or diff against the base branch):
-- Reviewers (the review and design panel in process/3-delegate.md; agent, model, effort and fast mode of each):
+- Reviewers (the review and design panel in process/3-delegate.md; agent, model, effort and fast mode of each; the other vendor from the builder where possible):
 - Commit reviewed:
 
 ## Results

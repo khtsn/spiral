@@ -65,7 +65,7 @@ Agent spend is counted in effort units, not money. Each agent run adds the units
 | Comment reviewer (verify) | Review and design panel | |
 | Debate (`templates/cycle/debate.md`) | Review and design panel | |
 | Design-system draft (`process/design-system-generation.md`) | Review and design panel | Reading only |
-| Eval run and report | Code, prose and judgment | Running and judging output quality |
+| Eval run and report | Code, prose and judgment | Running and judging output quality. Open question for the owner: this is the same vendor and model as build, while section 1 asks for the other vendor where possible |
 | No-prose audit (`rules/no-prose.md`) | Code, prose and judgment | Writes checks and tests on a branch |
 | Nightly audit (`process/nightly-audit.md`) | Code, prose and judgment | |
 | Wording and small fast lane items | Trivial mechanical edits | |
