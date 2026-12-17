@@ -98,7 +98,7 @@ A person ticks every line, or the item goes to a full cycle. An agent never tick
 | Part of the work | Who does it (agent role or person) | Agent (Codex / Claude) | Model | Effort | May do alone? | Needs sign-off from |
 |------------------|------------------------------------|------------------------|-------|--------|---------------|---------------------|
 
-Pick agent, model and effort with `process/3-delegate.md`.
+Pick agent, model and effort with `process/3-delegate.md`. Simple lane items skip this table: the build uses the default for its class (`process/simple-lane.md`).
 
 Default agent roles:
 - **Research agent:** the research desk (rules/research.md), live web search only, agent and model from `process/3-delegate.md`. Alone.

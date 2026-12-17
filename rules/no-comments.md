@@ -21,6 +21,8 @@ When unsure whether an exception applies, the comment goes.
 Fix root causes. Never add conditional guards or flags around a symptom. When a fix keeps spawning new review findings round after round in one area, the approach is wrong: stop layering special cases and ask for a clean structural model (for example one generation, session or sequence token so "is this stale?" is one comparison). Agents are pointed at the principled version, not more special cases.
 
 ## While verifying (comment reviewer, before the eval gate)
+Simple lane items have no comment reviewer (`process/simple-lane.md`); the rules above still apply while building.
+
 **Scope:** the files the caller names, otherwise the current diff against the base branch (default `main`), including uncommitted work.
 
 1. **Run a comment reviewer** with fresh context: a separate agent from the builder (the other vendor where possible). It only reports and deletes comments; it never writes application code. For each comment it decides keep (with the exception number and proof) or delete. For our-code surprises and harmful suppressions it marks the exact symbol `MUST KILL` with one line saying what reshape is needed (rename, extract, type, redesign).

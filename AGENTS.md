@@ -25,7 +25,7 @@ Codex reads this file; Claude reads `CLAUDE.md`, which imports it. You run the w
 | A nightly audit | time: 04:00 in the product's time zone unless the user named one; tell them the time | `python3 -I tools/spiral.py new-nightly <slug> <HH:MM>` |
 | To start coding on a task | branch kind (feat, fix, chore, docs, test, refactor, spike), short name from the intake | `python3 -I tools/spiral.py checkout <slug> <ID> <short-name> [kind]` |
 | To tidy up after merges | nothing; dry run first | `python3 -I tools/spiral.py cleanup`, then `cleanup --apply` after outputs are kept |
-| To move a cycle, simple lane or fast lane item on | nothing; it refuses until the proof is in place, and says what's missing | `python3 -I tools/spiral.py advance <slug> <ID>` |
+| To move a cycle, simple lane or fast lane item on | nothing; it refuses until the proof is in place, and says what's missing | `python3 -I tools/spiral.py advance <slug> <ID>` (a simple lane item at prove in an Orca worktree: add the worktree path) |
 | What waits on people, or "what's next?" | nothing | `python3 -I tools/spiral.py inbox`, then `board` |
 | A change to the process itself | nothing | run the process evals (`process/process-evals.md`) and `python3 -I tools/test_spiral.py` before calling it done |
 | To try the process on a real product | which product and 3 to 5 requests (ask) | follow `process/pilot.md` |

@@ -20,7 +20,7 @@ Stages change only through `advance`, which refuses until the proof is in place 
 
 1. **Intake.** Sharpen the request as usual, then write 2 to 6 acceptance criteria as Given / When / Then. Each names its proof kind: `screenshot` for anything on screen, `output` for an API or background job. A person approves the criteria; that is the only planning step. No risk ranking, prototype or debate.
 2. **Build.** The builder is the default agent and effort for its class (`process/3-delegate.md`); there is no delegate step. Name it on the Builder line. Tests first, from the criteria.
-3. **Prove.** `tools/spiral.py prove <slug> <ID> [worktree]` runs the product's acceptance test command once per criterion on the worktree's current commit, which must have no uncommitted changes. It saves one proof file per criterion into the proof folder and records the commit, pass or fail per criterion and a line in the prove runs log. CI runs the unslop lint and the usual checks. There is no comment review. One automated code review by a single agent on another vendor than the builder (`process/3-delegate.md`, simple lane code review) writes `<ID>-proof/review.md`, which `prove` creates from `templates/simple-review.md`: the commit it reviewed and each finding marked blocking or not. The builder records actual points.
+3. **Prove.** `tools/spiral.py prove <slug> <ID> [worktree]` (the worktree path is needed when Orca made it) runs the product's acceptance test command once per criterion on the worktree's current commit, which must have no uncommitted changes. It saves one proof file per criterion into the proof folder and records the commit, pass or fail per criterion and a line in the prove runs log. CI runs the unslop lint and the usual checks. There is no comment review. One automated code review by a single agent on another vendor than the builder (`process/3-delegate.md`, simple lane code review) writes `<ID>-proof/review.md`, which `prove` creates from `templates/simple-review.md`: the commit it reviewed and each finding marked blocking or not. The builder records actual points.
 4. **Look and merge.** One person opens the item file, checks each criterion against its proof file, writes their name and merges. This replaces the eval gate and the step 10 review.
 5. **Ship.** On to everyone behind the flag. Turning the flag off is the rollback; try it once before turning the flag on for everyone. `advance` to done writes the total effort units.
 
@@ -37,7 +37,7 @@ Exit code 0 is a pass. For an output criterion, `prove` saves the command's outp
 ## What `advance` checks
 - Intake to build: 2 to 6 criteria, each with Given, When and Then and a proof kind; criteria approved by a person; the lane check ticked; 5 to 8 points.
 - Build to prove: a builder is named.
-- Prove to look: every criterion passed on the commit of the last prove run, which is still the worktree's commit, and has its proof file; `<ID>-proof/review.md` names that commit and a reviewer from the other vendor, and every blocking finding is marked fixed; actual points are recorded.
+- Prove to look (`advance <slug> <ID> [worktree]`): no criterion has failed twice; every criterion passed on the commit of the last prove run, which is still the worktree's commit, and has its proof file; `<ID>-proof/review.md` names that commit and a reviewer from the other vendor, and every blocking finding is marked fixed (a finding is blocking unless its Blocking cell says no); actual points are recorded.
 - Look to ship: a person's name on the look.
 - Ship to done: the rollback was tried and the flag is on for everyone.
 
@@ -47,6 +47,6 @@ A fix makes a new commit, so after a fix `prove` runs again and the reviewer rev
 One effort log per item, with a fixed budget: 10 units unless the product overview sets another. Going over needs the owner's yes in the item file; until then `inbox` lists it, the same as for cycles.
 
 ## Escape hatch
-The item moves to a full cycle when a criterion fails on two different commits, the estimate grows past 8 or the work touches anything on the lane check. `advance` refuses prove to look after a criterion has failed twice and says to escalate. `tools/spiral.py escalate <slug> <ID>` creates the cycle, moves the item file and its proof folder into the cycle folder, closes the item and copies its effort log into the cycle's, so nothing is lost. The branch keeps its name.
+The item moves to a full cycle when a criterion fails twice in prove runs (a rerun on the same commit counts), the estimate grows past 8 or the work touches anything on the lane check. `advance` refuses prove to look after a criterion has failed twice and says to escalate. `tools/spiral.py escalate <slug> <ID>` creates the cycle, moves the item file and its proof folder into the cycle folder, closes the item and copies its effort log into the cycle's, so nothing is lost. The branch keeps its name.
 
 `check` flags a simple item over 8 points or with a lane check line unticked.

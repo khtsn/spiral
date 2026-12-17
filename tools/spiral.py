@@ -13,7 +13,7 @@ Commands:
   tools [task]                            which tools are installed, and which tasks they unblock
   checkout <slug> <ID> <short-name> [kind] clone if needed, then a worktree, branch and scratch folder for one task
   scratch                                 inside a worktree made by Orca or by hand: .scratch/ with inputs, scripts, outputs, ignored by git
-  advance <slug> <ID>                     move a cycle, simple or fast lane item to its next stage, only if its proof is in place
+  advance <slug> <ID> [worktree]          move a cycle, simple or fast lane item to its next stage, only if its proof is in place
   prove <slug> <ID> [worktree]            simple lane: run the acceptance test command per criterion, save proof files, record the commit
   escalate <slug> <ID>                    simple lane: move the item and its proof into a new full cycle
   board                                   rebuild the portfolio status table and each backlog's open items from the files
@@ -678,14 +678,11 @@ def criteria_gaps(t):
 
 
 def failed_twice(t):
-    fails = {}
-    for r in table_rows(t, "### Prove runs"):
-        if len(r) >= 4 and r[3].lower() == "fail":
-            fails.setdefault(r[2], set()).add(r[1])
-    return [c for c, commits in fails.items() if len(commits) >= 2]
+    fails = [r[2] for r in table_rows(t, "### Prove runs") if len(r) >= 4 and r[3].lower() == "fail"]
+    return sorted({c for c in fails if fails.count(c) >= 2})
 
 
-def simple_gate(f, current):
+def simple_gate(f, current, tree=None):
     t = f.read_text()
     slug, item_id = f.parent.parent.name, re.search(r"[A-Z]+-\d+", f.name).group()
     if current == "intake":
@@ -711,11 +708,12 @@ def simple_gate(f, current):
         commit = commits.pop() if len(commits) == 1 else ""
         if not commit:
             bad.append("the criteria did not all run on one commit: run prove again")
-        tree = simple_tree(slug, f, item_id)
-        if commit and tree.is_dir():
-            head = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=tree, capture_output=True, text=True).stdout.strip()
-            if head and head != commit:
-                bad.append(f"the worktree is at {head}, not the proved commit {commit}: run prove again")
+        wt = Path(tree) if tree else simple_tree(slug, f, item_id)
+        head = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip() if wt.is_dir() else ""
+        if not head:
+            bad.append(f"No worktree at {wt}: pass the worktree path: advance {slug} {item_id} <worktree>")
+        elif commit and head != commit:
+            bad.append(f"the worktree is at {head}, not the proved commit {commit}: run prove again")
         review = proof / "review.md"
         if not review.exists():
             bad.append(f"{item_id}-proof/review.md: no code review yet (process/simple-lane.md)")
@@ -727,7 +725,7 @@ def simple_gate(f, current):
             rv, bv = vendor(raw(rt, "Reviewer")), vendor(raw(t, "Builder"))
             if not rv or not bv or rv == bv:
                 bad.append("review.md: the reviewer must be from the other vendor than the builder (Claude or Codex, process/3-delegate.md)")
-            open_ = [r[0] for r in table_rows(rt, "| ID | Finding") if len(r) >= 5 and r[3].lower().startswith("yes") and not r[4].lower().startswith("yes")]
+            open_ = [r[0] for r in table_rows(rt, "| ID | Finding") if len(r) >= 5 and r[0] and not r[3].lower().startswith("no") and not r[4].lower().startswith("yes")]
             if open_:
                 bad.append("review.md: blocking findings not marked fixed: " + ", ".join(open_))
         if not number(field(t, "Actual points")):
@@ -823,7 +821,7 @@ def escalate(slug, item_id):
     print(f"{item_id} escalated to {cid}: {d.relative_to(ROOT).as_posix()}/ holds the item file and its proof. Next: plan the cycle (process/4-plan.md). The branch keeps its name.")
 
 
-def advance(slug, item_id):
+def advance(slug, item_id, tree=None):
     p, kind, path = find_item(slug, item_id)
     if kind == "cycle":
         main, stages, check_fn = path / "cycle.md", CYCLE_STAGES, cycle_gate
@@ -836,7 +834,7 @@ def advance(slug, item_id):
     cur = stage_of(main.read_text())
     if cur not in stages:
         fail(f"{main.relative_to(ROOT)} has no valid '- Stage:' line.")
-    missing = check_fn(path, cur)
+    missing = check_fn(path, cur, tree) if kind == "simple" else check_fn(path, cur)
     if missing:
         print(f"{item_id} stays at {cur}. Missing:")
         for m in missing:

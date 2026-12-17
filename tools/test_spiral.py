@@ -227,10 +227,10 @@ class SimpleHelpers:
             fill(f, "- [ ] Criteria approved", "- [x] Criteria approved")
             fill(f, "- Criteria approved by (a person):", "- Criteria approved by (a person): Khanh")
 
-    def tree(self, f):
-        """A product worktree with the acceptance tests committed, where checkout would put it."""
+    def tree(self, f, where=None):
+        """A product worktree with the acceptance tests committed, where checkout would put it unless where is given."""
         name = f.stem.split("-", 5)[5]
-        t = self.tmp / "worktrees" / "customer-portal" / f"CP-001-{name}"
+        t = where or self.tmp / "worktrees" / "customer-portal" / f"CP-001-{name}"
         t.mkdir(parents=True)
         (t / "accept.py").write_text(ACCEPT)
         (t / "fail.txt").write_text("")
@@ -243,6 +243,9 @@ class SimpleHelpers:
     def commit(self, t, fail=""):
         (t / "fail.txt").write_text(fail)
         git_in(t, "commit", "-q", "--allow-empty", "-am", "change")
+        return subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=t, capture_output=True, text=True).stdout.strip()
+
+    def head(self, t):
         return subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=t, capture_output=True, text=True).stdout.strip()
 
     def at(self, f, stage):
@@ -390,15 +393,63 @@ class SimpleLane(SimpleHelpers, Base):
         self.criteria(f)
         t = self.tree(f)
         self.at(f, "prove")
-        sha = self.commit(t, fail="AC2")
-        run(self.ws, "prove", "customer-portal", "CP-001", ok=False)
-        run(self.ws, "prove", "customer-portal", "CP-001", ok=False)
-        self.assertNotIn("escalate", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
-        self.commit(t, fail="AC2 ")
+        self.commit(t, fail="AC2")
         self.assertIn("AC2 fail", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
+        self.assertNotIn("escalate", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+        self.commit(t, fail="")
+        self.assertIn("AC2 pass", run(self.ws, "prove", "customer-portal", "CP-001").stdout)
+        self.commit(t, fail="AC2")
+        run(self.ws, "prove", "customer-portal", "CP-001", ok=False)
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False)
         self.assertIn("AC2 failed twice", r.stdout)
         self.assertIn("escalate customer-portal CP-001", r.stdout)
+
+    def test_rerun_on_one_commit_still_counts(self):
+        f = self.simple_item()
+        self.criteria(f)
+        t = self.tree(f)
+        self.at(f, "prove")
+        self.commit(t, fail="AC2")
+        run(self.ws, "prove", "customer-portal", "CP-001", ok=False)
+        run(self.ws, "prove", "customer-portal", "CP-001", ok=False)
+        self.assertIn("AC2 failed twice", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+
+    def test_unclear_blocking_counts_as_blocking(self):
+        f = self.simple_item()
+        self.criteria(f)
+        fill(f, "fast mode from process/3-delegate.md):", "fast mode from process/3-delegate.md): Codex, gpt-6.3-astra")
+        fill(f, "- Actual points (after the build, filled by the builder):", "- Actual points (after the build, filled by the builder): 5")
+        t = self.tree(f)
+        self.at(f, "prove")
+        sha = self.commit(t)
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        self.review(f, sha, reviewer="Claude, Opus 5.5 fast, high", rows="| F1 | race | a.ts:1 | blocking | |\n| F2 | typo | a.ts:2 | | no |\n| F3 | name | a.ts:3 | no | no |\n")
+        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
+        self.assertIn("F1, F2", r)
+        self.assertNotIn("F3", r)
+
+    def test_orca_worktree_is_named_on_advance(self):
+        f = self.simple_item()
+        self.criteria(f)
+        fill(f, "fast mode from process/3-delegate.md):", "fast mode from process/3-delegate.md): Claude, Opus 5.5 fast, xhigh")
+        fill(f, "- Actual points (after the build, filled by the builder):", "- Actual points (after the build, filled by the builder): 5")
+        orca = self.tmp / "orca" / "feat-CP-001-bulk-tags"
+        t = self.tree(f, where=orca)
+        self.at(f, "prove")
+        sha = self.commit(t)
+        self.assertIn("No worktree", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
+        run(self.ws, "prove", "customer-portal", "CP-001", str(orca))
+        self.review(f, sha)
+        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
+        self.assertIn("pass the worktree", r)
+        self.commit(t)
+        self.assertIn("run prove again", run(self.ws, "advance", "customer-portal", "CP-001", str(orca), ok=False).stdout)
+        run(self.ws, "prove", "customer-portal", "CP-001", str(orca))
+        self.review(f, self.head(t))
+        self.assertIn("prove -> look", run(self.ws, "advance", "customer-portal", "CP-001", str(orca)).stdout)
+        fill(f, "- Looked at and merged by (a person):", "- Looked at and merged by (a person): Khanh")
+        shutil.rmtree(orca, ignore_errors=True)
+        self.assertIn("look -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
 
     def test_escalate_carries_file_and_proof_to_a_cycle(self):
         f = self.simple_item()

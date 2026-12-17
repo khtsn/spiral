@@ -6,5 +6,7 @@ One automated review by a single agent on another vendor than the builder (`proc
 - Commit reviewed:
 - Reviewed on:
 
+A finding counts as blocking unless its Blocking cell says no.
+
 | ID | Finding | File and line | Blocking (yes / no) | Fixed (yes / no) |
 |----|---------|---------------|---------------------|------------------|
