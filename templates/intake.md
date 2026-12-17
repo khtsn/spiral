@@ -88,7 +88,7 @@ Hard stops, whatever the total:
 Pick agent, model and effort with `process/3-delegate.md`.
 
 Default agent roles:
-- **Research agent:** the research desk (rules/research.md), live web search only, Opus 5.5 at extra high effort. Alone.
+- **Research agent:** the research desk (rules/research.md), live web search only, agent and model from `process/3-delegate.md`. Alone.
 - **Spec agent:** drafts spec and acceptance criteria. Alone, person approves.
 - **Prototype agent:** builds the throwaway prototype. Alone.
 - **Build agent:** writes code or content on a branch. Alone, merge needs a person.

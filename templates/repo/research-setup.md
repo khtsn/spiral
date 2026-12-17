@@ -10,6 +10,7 @@ Do this once per machine before the first research run, and check it again at th
 claude -p --model opus --effort xhigh --allowedTools "WebSearch WebFetch" --output-format json "<question, with what to return and the sources required>"
 ```
 
+- Model, effort and fast mode follow the research row of Spiral's process/3-delegate.md; change this command and the pinned table below when that row changes. `claude --help` (2.1.348) shows no fast mode flag, so note here how headless runs set fast mode once confirmed.
 - `-p` runs once and exits. `--model` takes an alias (`opus`, `fable`) or a full model name. `--effort` takes `low`, `medium`, `high`, `xhigh` or `max`. `--allowedTools` lets the named tools run without a prompt.
 
 ## Codex (fact-check)
