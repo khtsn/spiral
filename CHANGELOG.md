@@ -4,6 +4,9 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 3.3.3 (2026-12-17)
+- Fix: `table_rows` dropped the first data row of tables whose heading is the header row itself (`| ID | Level` in test plans, `| ID | Risk` in risk registers). `advance` at build missed a red first test case and read a one-row test plan as "no test cases listed", `inbox` did not ask for approval of a one-row test plan, and `board` missed the first risk. Effort log tables were not affected. New tests cover both table styles.
+
 ## 3.3.2 (2026-12-17)
 - Fix: `board` writes backlog file paths with forward slashes, and `linear sync` sends them the same way in issue descriptions. On Windows they were written as `products\<slug>\...`, so `check` on Linux CI reported the backlog links as missing. Two tests cover it.
 
