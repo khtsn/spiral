@@ -2,4 +2,5 @@
 
 | Date | Cycle | Decision (go / change / stop) | Why | Next cycle objective |
 |------|-------|-------------------------------|-----|----------------------|
+| 2026-12-17 | process 3.3.2 | go: `board` and `linear sync` write paths with forward slashes (approved by the owner, Khanh) | `board` run on Windows wrote backslash paths into backlogs, and `check` on Linux CI failed on them | none |
 | 2026-12-17 | process 3.3.1 | go: tests skip `.keep` when picking a created file (approved by the owner, Khanh) | 4 tests in `tools/test_spiral.py` failed on Windows because they opened the `.keep` placeholder | none |
