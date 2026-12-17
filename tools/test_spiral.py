@@ -68,7 +68,10 @@ class Base(unittest.TestCase):
         self.p = self.ws / "products" / "customer-portal"
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        def writable(func, path, *_):
+            os.chmod(path, 0o700)
+            func(path)
+        shutil.rmtree(self.tmp, **({"onexc": writable} if sys.version_info >= (3, 12) else {"onerror": writable}))
 
 
 class Workspace(Base):
