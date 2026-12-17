@@ -5,7 +5,7 @@
 - Owner:
 - Goal (one sentence):
 - Users:
-- Default agent per role (Codex or Claude, model, effort), from the latest bake-off:
+- Default agent per role: the classes in `process/3-delegate.md`. List only roles where this product differs, with the owner's yes:
 - What agents may do alone:
 - What needs a person's sign-off:
 - Eval budget: cost per run limit, latency limit

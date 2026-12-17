@@ -6,7 +6,7 @@
 - Owner:
 - Stage: plan
 - Linear:
-- Agents used this cycle (role / Codex or Claude / model / effort, pinned for the cycle, see process/3-delegate.md):
+- Agents used this cycle (role / Codex or Claude / model / effort / fast mode, pinned for the cycle, see process/3-delegate.md):
 - Step-ups during the cycle (what failed, what changed):
 - Effort budget for this cycle (units, from overview.md):
 

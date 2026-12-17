@@ -2,6 +2,7 @@
 
 | Date | Cycle | Decision (go / change / stop) | Why | Next cycle objective |
 |------|-------|-------------------------------|-----|----------------------|
+| 2026-12-17 | process 3.5.0 | go: subagent selection by the owner's three classes. "Code, prose, and judgment: claude-opus-5-5-xhigh-fast. Trivial mechanical edits: claude-opus-5-5-high-fast and gpt-6.3-astra. Diverse review and design panels: one runner each on claude-fable-5-2-high, claude-opus-5-5-high-fast, and gpt-6.3-astra." Fable 5.2 approved for panels only (owner decision, Khanh) | the owner's choice; no bake-off evidence behind it. Effort unit values and budgets unchanged by the owner's decision | none |
 | 2026-12-17 | process 3.4.0 | go: add the owner's Autonomy policy to AGENTS.md, with sign-offs, the never-alone list and the security rules unchanged; the nightly run time defaults to 04:00 (approved by the owner, Khanh) | the owner wants agents to keep going on reversible work without asking and to pause only for irreversible writes | none |
 | 2026-12-17 | process 3.3.4 | go: track an empty `products/.keep` so a fresh clone has `products/` (approved by the owner, Khanh) | `check` on CI failed with `process/portfolio.md:3: missing products/` because git does not keep empty folders | none |
 | 2026-12-17 | process 3.3.3 | go: `table_rows` keeps the first row of test plan and risk register tables (approved by the owner, Khanh) | `advance` let a cycle past build with its first test case still red, and `board` missed the first risk | none |

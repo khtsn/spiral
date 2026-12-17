@@ -34,6 +34,6 @@ Fix root causes. Never add conditional guards or flags around a symptom. When a 
 ## Who
 | Role | Agent | Model | Effort | May do alone |
 |------|-------|-------|--------|--------------|
-| Comment reviewer | Other vendor from the builder where possible | Opus 5.5 or the bake-off winner for review | High | Delete comments, report flags |
+| Comment reviewer | Per process/3-delegate.md (review and design panel); the other vendor from the builder where possible | Per process/3-delegate.md | Per process/3-delegate.md | Delete comments, report flags |
 | Builder (fixes) | The cycle's build agent | Per process/3-delegate.md | Per item | Fix accepted flags on the branch |
 | Person | Owner or reviewer | | | Approve encodings, resolve disputes, merge |
