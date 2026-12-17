@@ -80,6 +80,15 @@ class Workspace(Base):
         self.assertIn("CP-C001", (self.p / "backlog.md").read_text())
         self.assertIn("incident open", run(self.ws, "inbox").stdout)
 
+    def test_board_writes_forward_slash_paths(self):
+        run(self.ws, "new-cycle", "customer-portal", "export-csv")
+        run(self.ws, "new-incident", "customer-portal", "login-loop")
+        run(self.ws, "board")
+        backlog = (self.p / "backlog.md").read_text()
+        self.assertIn("`products/customer-portal/cycles/", backlog)
+        self.assertNotIn("\\", backlog)
+        run(self.ws, "check")
+
     def test_check_catches_bad_effort_units(self):
         run(self.ws, "new-cycle", "customer-portal", "export-csv")
         d = first(self.p / "cycles")
@@ -157,6 +166,9 @@ class Linear(Base):
         run(self.ws, "new-intake", "customer-portal", "export-csv")
         self.assertIn("would create", run(self.ws, "linear", "sync", env=self.env).stdout)
         self.assertIn("-> ENG-", run(self.ws, "linear", "sync", "--apply", env=self.env).stdout)
+        desc = FakeLinear.created[-1]["description"]
+        self.assertIn("`products/customer-portal/intake/", desc)
+        self.assertNotIn("\\", desc)
         f = first(self.p / "intake")
         self.assertIn("- Linear: ENG-", f.read_text())
         run(self.ws, "check")
