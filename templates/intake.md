@@ -51,12 +51,13 @@ Score each part: **0** = clear and confirmed, **1** = partly clear or assumed, *
 
 Decision:
 - **0 to 3: proceed.** Route and delegate.
-- **4 to 6: proceed with care.** Full cycle only (no fast lane). Write the open points as assumptions in the spec, and use the prototype step to test them.
+- **4 to 6: proceed with care.** Full cycle only (no fast lane or simple lane). Write the open points as assumptions in the spec, and use the prototype step to test them.
 - **7 to 14: not ready.** Ask another round of questions about the parts scored 2.
 
 Hard stops, whatever the total:
 - Goal, Done or Consequences scored 2: ask again before anything else.
 - Fast lane needs a total of 2 or less, with Consequences at 0.
+- Simple lane needs a total of 3 or less, with Consequences at 0.
 - Ambiguity 4 to 6 on a big decision: consider a debate (templates/cycle/debate.md) before the owner decides.
 - After 3 rounds still above 6: stop asking. Either the owner decides the open points, or open a research item (1 to 3 points) to find the answers.
 
@@ -68,12 +69,24 @@ Hard stops, whatever the total:
   - If it spans several products: split into one item per product, linked
 - Item type: feature / bug fix / clarify requirement / small task / wording / research
 - Complexity (1-21):         Effort (1-21):         Points (higher):
-- Lane:
+- Lane (fast lane, simple, full cycle or split):
   - Fast lane: 3 points or less, easy to undo, no money, data, security setting or many users
-  - Full cycle: 5 to 13 points, or fails any fast lane check (prototype step required)
+  - Simple: the default for features of 5 to 8 points, when a person ticks every line of 3a (`process/simple-lane.md`)
+  - Full cycle: over 8 points, or 5 to 8 points with any line of 3a unticked (prototype step required)
   - Split: 21 points
 - Top risk:
 - Priority vs that product's backlog (above or below which item):
+
+## 3a. Simple lane check (features of 5 to 8 points)
+A person ticks every line, or the item goes to a full cycle. An agent never ticks these.
+- [ ] Estimate is 5 to 8 points
+- [ ] Easy to undo, behind a flag or a revert
+- [ ] Touches no money, payments or billing
+- [ ] Touches no personal or sensitive data
+- [ ] Touches no security setting
+- [ ] No large user reach (a person's judgment; no number is set)
+- [ ] Stays inside one area of the product
+- Ticked by (a person):
 
 ## 3b. UI check
 - [ ] Does this request touch the UI? If no, skip.
@@ -98,6 +111,6 @@ Default agent roles:
 ## 5. Confirm and file
 - [ ] Ambiguity score 6 or less (or owner decided the open points)
 - [ ] Owner confirmed the route and delegation
-- [ ] Added to products/<name>/backlog.md (or fast-lane/ file opened)
+- [ ] Added to products/<name>/backlog.md (or the fast-lane/ or simple/ file opened)
 - [ ] portfolio.md updated if priority changed
 - [ ] Questions and answers kept here for the record

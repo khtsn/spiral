@@ -10,6 +10,8 @@
 - What needs a person's sign-off:
 - Eval budget: cost per run limit, latency limit
 - Effort budget per cycle (effort units, process/3-delegate.md):
+- Effort budget per simple lane item (effort units; empty means 10):
+- Acceptance test command (simple lane; `prove` runs it once per criterion, see process/simple-lane.md):
 - Release stages (default all four, process/9-release-watch.md; say which to skip and why):
 - Incident contacts and who to tell users (process/incident.md):
 - Nightly audit: off / on at <time> (process/nightly-audit.md)
