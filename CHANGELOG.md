@@ -13,7 +13,7 @@ Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when
 ## 3.4.0 (2026-12-17)
 - AGENTS.md has an `## Autonomy` section: the owner's autonomy policy word for word, then three lines that fit it to Spiral. Sign-offs (everything `inbox` lists, including each release stage go) stay a person's decision, and the session overrides never let an agent make one; the agent leaves it in `inbox` and goes on with other ready work. Force-push to shared branches, customer messages and `cleanup --apply` when it would delete scratch files pause for a person's go. The never-alone list (`rules/prompts-and-agents.md`) and the security rules are unchanged.
 - An ask with a sensible default becomes "pick it and say what you picked". The nightly run time defaults to 04:00 in the product's time zone in AGENTS.md, README.md, `process/nightly-audit.md`, `templates/nightly-audit.md` and the `new-nightly` message. Asks only a person can answer stay: the owner, which product when several fit, who leads an incident.
-- AGENTS.md Code Mode and `rules/code-mode.md` no longer say every send needs a person. Scripts still only read and prepare; the Autonomy section says which writes need a person.
+- AGENTS.md Code Mode, `rules/code-mode.md` and `templates/repo/AGENTS.md` no longer say every send needs a person. Scripts still only read and prepare; the Autonomy section says which writes need a person.
 - Process evals: six cases (PE-11 to PE-16) for requests to act on work already in the workspace, and five route words for them in `process/process-evals.md`. A new test covers the nightly default.
 
 ## 3.3.4 (2026-12-17)
