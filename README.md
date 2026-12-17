@@ -61,6 +61,6 @@ With Orca, Orca makes the worktrees and each one gets its own `.scratch/` folder
 ```
 
 ## Quick start
-Open this folder in Claude Code or Codex and say what you want in plain words, for example "add a product called Customer Portal" or "users want to export orders as CSV". The agent follows `AGENTS.md` (Codex) or `CLAUDE.md` (Claude): it picks the step, decides IDs and names, runs `tools/spiral.py`, fills in the files and runs the workspace check. It asks you only for what it can't infer, like the owner or a nightly run time.
+Open this folder in Claude Code or Codex and say what you want in plain words, for example "add a product called Customer Portal" or "users want to export orders as CSV". The agent follows `AGENTS.md` (Codex) or `CLAUDE.md` (Claude): it picks the step, decides IDs and names, runs `tools/spiral.py`, fills in the files and runs the workspace check. It asks you only for what only you can answer, like the owner. Where a default exists, like the nightly run time, it picks one and tells you.
 
 The script can also be run by hand: `python3 -I tools/spiral.py` with no arguments lists its commands.

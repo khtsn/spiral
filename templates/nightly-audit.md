@@ -2,7 +2,7 @@
 
 - Process version (from CHANGELOG.md):
 - Requested by:            Date:
-- Run time (asked the user; default 04:00, product time zone):
+- Run time (the user's, or default 04:00, product time zone):
 - Areas in scope (one line each):
 - Agent / model / effort (pinned, process/3-delegate.md):
 - Scheduled run set up (link):
