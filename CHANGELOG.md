@@ -4,6 +4,9 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 4.2.2 (2026-12-18)
+- PATCH: tool fix. `tools/spiral.py` reads and writes every file as UTF-8. Before, it used the Python default, which is cp1252 on Windows before Python 3.15, so `check` crashed with `UnicodeDecodeError` on a Markdown file with non-ASCII text, and writing a name such as "Nguyễn" failed with `UnicodeEncodeError`. Every `read_text()` and `write_text()` call now passes `encoding="utf-8"`; no behaviour changes under a UTF-8 default. A new test in `tools/test_spiral.py` runs `new-product` with a Vietnamese owner name and then `check` under a forced cp1252 default.
+
 ## 4.2.1 (2026-12-18)
 - PATCH: tool fix. `tools/spiral.py` no longer crashes at import when the Python running it has no IANA time zone data (for example Python 3.14 on Windows without the `tzdata` package). When `ZoneInfo("Asia/Ho_Chi_Minh")` raises `ZoneInfoNotFoundError`, `local_tz()` falls back to a fixed UTC+7 offset; Vietnam has no daylight saving, so dates are the same. No new dependency. A new test in `tools/test_spiral.py` simulates missing time zone data and checks that today's date comes from UTC+7.
 

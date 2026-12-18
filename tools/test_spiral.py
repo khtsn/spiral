@@ -90,6 +90,25 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.tmp, **({"onexc": writable} if sys.version_info >= (3, 12) else {"onerror": writable}))
 
 
+CP1252_DEFAULT = """import pathlib, runpy, sys
+read, write = pathlib.Path.read_text, pathlib.Path.write_text
+pathlib.Path.read_text = lambda self, encoding=None, **k: read(self, encoding=encoding or "cp1252", **k)
+pathlib.Path.write_text = lambda self, data, encoding=None, **k: write(self, data, encoding=encoding or "cp1252", **k)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+class Utf8Files(Base):
+    def test_non_ascii_text_survives_a_cp1252_default(self):
+        owner = "Nguyễn Văn Đức"
+        for args in (("new-product", "da-nang", "DN", owner), ("check",)):
+            r = subprocess.run([sys.executable, "-I", "-c", CP1252_DEFAULT, str(self.ws / "tools" / "spiral.py"), *args],
+                               cwd=self.ws, capture_output=True, encoding="utf-8", errors="replace")
+            self.assertEqual(r.returncode, 0, f"{args}: {r.stdout}{r.stderr}")
+        self.assertIn(f"- Owner: {owner}", (self.ws / "products" / "da-nang" / "overview.md").read_text(encoding="utf-8"))
+
+
 class Workspace(Base):
 
     def test_nightly_defaults_time_and_says_so(self):
