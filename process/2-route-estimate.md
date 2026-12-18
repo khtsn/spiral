@@ -14,7 +14,7 @@ Every item gets a points estimate before work starts, on the scale 1, 2, 3, 5, 8
 | 21 | Too complex or too big to see clearly | Split it |
 
 - 1 to 3: small and well understood. Can take the fast lane.
-- 5 to 8: the simple lane by default, when a person ticks every line of its lane check. Otherwise a full cycle.
+- 5 to 8: the simple lane by default for a feature, when a person ticks every line of its lane check. A bug fix, or any line unticked, takes a full cycle.
 - 13: needs a full cycle.
 - 21: too big or too unclear. Split it, or run a risk spike first.
 - Estimate together where possible (each person picks a number, then talk through the gaps).
@@ -26,7 +26,7 @@ Three lanes. Pick the first that fits:
 | Lane | Takes | Flow |
 |------|-------|------|
 | Fast lane | 3 points or less, easy to undo, no money, data, security setting or many users. Bug fixes, clarifying requirements, small tasks and wording | `process/fast-lane.md` |
-| Simple lane (the default for features of 5 to 8 points) | 5 to 8 points, and a person ticks every line of the intake's simple lane check (`templates/intake.md`, section 3a): easy to undo behind a flag or a revert, no money, personal data or security settings, no large user reach, inside one area of the product | `process/simple-lane.md` |
-| Full cycle | Everything else: over 8 points, or any lane check line unticked | `process/3-delegate.md` onwards |
+| Simple lane (the default for features of 5 to 8 points) | Features only: 5 to 8 points, and a person ticks every line of the intake's simple lane check (`templates/intake.md`, section 3a): easy to undo behind a flag or a revert, no money, personal data or security settings, no large user reach, inside one area of the product, a new feature or a change to one, not a bug fix | `process/simple-lane.md` |
+| Full cycle | Everything else: over 8 points, any lane check line unticked, or a 5 to 8 point bug fix | `process/3-delegate.md` onwards |
 
 21 points is split first. If fast lane or simple lane work turns up anything bigger, stop and move it up: a fast lane item opens a cycle, a simple lane item runs `escalate`. A bug in agent output also adds its failing input to the eval set.

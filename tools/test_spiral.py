@@ -178,7 +178,7 @@ def first(folder):
 
 LANE = ["Estimate is 5 to 8 points", "Easy to undo, behind a flag or a revert", "Touches no money, payments or billing",
         "Touches no personal or sensitive data", "Touches no security setting", "No large user reach",
-        "Stays inside one area of the product"]
+        "Stays inside one area of the product", "A new feature or a change to one, not a bug fix"]
 
 ACCEPT = """import os, sys
 c = os.environ["SPIRAL_CRITERION"]
@@ -286,6 +286,12 @@ class SimpleLane(SimpleHelpers, Base):
         self.assertIn("already", run(self.ws, "new-simple", "customer-portal", "ok-tags", ok=False).stdout)
         run(self.ws, "new-fast-lane", "customer-portal", "typo")
         self.assertTrue(list((self.p / "fast-lane").glob("*-CP-002-typo.md")))
+
+    def test_new_simple_refuses_a_bug_fix(self):
+        line = "A new feature or a change to one, not a bug fix"
+        self.routed_intake("fix-tags", untick=line)
+        self.assertIn(line, run(self.ws, "new-simple", "customer-portal", "fix-tags", ok=False).stdout)
+        self.assertFalse(list((self.p / "simple").glob("*.md")))
 
     def test_intake_needs_approved_criteria(self):
         f = self.simple_item()

@@ -1,6 +1,6 @@
 # Simple lane
 
-The default route for features of 5 to 8 points. Up to 3 points takes the fast lane (`process/fast-lane.md`); over 8 points, or any line of the lane check unticked, takes a full cycle (`process/3-delegate.md` onwards).
+The default route for features of 5 to 8 points. Up to 3 points takes the fast lane (`process/fast-lane.md`); over 8 points, a bug fix, or any line of the lane check unticked, takes a full cycle (`process/3-delegate.md` onwards).
 
 ## Who it's for
 A person ticks every line at intake (`templates/intake.md`, section 3a), or the item goes to a full cycle:
@@ -9,6 +9,7 @@ A person ticks every line at intake (`templates/intake.md`, section 3a), or the 
 - Touches no money, personal data or security settings.
 - No large user reach. There is no number for this; it is the person's judgment.
 - Stays inside one area of the product.
+- A new feature or a change to one, not a bug fix. A 5 to 8 point bug fix takes a full cycle.
 
 The intake also needs an ambiguity score of 3 or less, with Consequences at 0.
 
