@@ -36,8 +36,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 CODE = re.compile(r"^[A-Z]{2,5}$")
-from zoneinfo import ZoneInfo
-TODAY = datetime.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date().isoformat()
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+def local_tz():
+    try:
+        return ZoneInfo("Asia/Ho_Chi_Minh")
+    except ZoneInfoNotFoundError:
+        return datetime.timezone(datetime.timedelta(hours=7))
+
+
+TZ = local_tz()
+TODAY = datetime.datetime.now(TZ).date().isoformat()
 
 
 def version():
