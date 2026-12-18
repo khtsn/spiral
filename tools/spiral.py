@@ -894,7 +894,8 @@ PROTOTYPE_KEEP_BY = "owner"
 PROTOTYPE_STAGES = ["prototype", "tryout", "accepted", "dropped"]
 PROTOTYPE_GUARDS = ["Runs only in the sandbox or preview location", "Fake or copied data only"]
 NOT_SANDBOX = re.compile(r"\b(prod|production|live|release|released)\b", re.I)
-REAL_DATA = re.compile(r"\b(prod|production|live|real)\b", re.I)
+REAL_DATA = re.compile(r"\b(prod|production|live)\b|\breal (customer|user|payment|personal)", re.I)
+DENIED = re.compile(r"\b(no|not|never|without)( any)? (real|production|prod|live)\b", re.I)
 WHEN = "%Y-%m-%d %H:%M"
 
 
@@ -966,7 +967,7 @@ def new_prototype(slug, name, *words):
           f"or on a preview branch spike/{pid}-{name} with fake or copied data, fill the guards, then advance it to tryout.")
 
 
-def prototype_gate(p, t):
+def prototype_gate(p, item_id, t):
     bad = [f"entry check not ticked: {line} (if it is not true, the request starts at intake)" for line in PROTOTYPE_ENTRY.values() if not ticked(t, line)]
     bad += [f"guards: tick '{g}'" for g in PROTOTYPE_GUARDS if not ticked(t, g)]
     if not raw(t, "Request"):
@@ -975,14 +976,14 @@ def prototype_gate(p, t):
     base = field((p / "overview.md").read_text(encoding="utf-8"), "Default branch") or "main"
     if not loc:
         bad.append("Sandbox or preview location: where a person can try it (a sandbox, or a preview branch)")
-    elif NOT_SANDBOX.search(loc):
+    elif NOT_SANDBOX.search(" ".join(w for w in loc.split() if item_id not in w)):
         bad.append(f"Sandbox or preview location '{loc}': a prototype never deploys to production or releases; use a sandbox or a preview branch")
     elif {base, f"origin/{base}"} & {w.strip(",.;") for w in loc.split()}:
         bad.append(f"Sandbox or preview location '{loc}' is the default branch {base}; use a preview branch")
     data = raw(t, "Data used")
     if first_word(data) not in ("fake", "copied"):
         bad.append("Data used: fake or copied data only, then where it came from")
-    elif REAL_DATA.search(data):
+    elif REAL_DATA.search(DENIED.sub("", data)):
         bad.append(f"Data used '{data}': never a production database or real customer data")
     end = time_box_end(t)
     if not end:
@@ -1006,16 +1007,16 @@ def advance_prototype(p, item_id, f):
     if decision == "drop":
         nxt = "dropped"
         bad += [] if by else ["Decided by: the name of the person who dropped it"]
-        bad += [] if field(t, "Drop reason") else ["Drop reason: one line on why"]
+        bad += [] if raw(t, "Drop reason") else ["Drop reason: one line on why"]
     elif cur == "prototype":
         nxt = "tryout"
         bad += [f"Decision is '{decision}': before the tryout only drop applies"] if decision else []
-        bad += prototype_gate(p, t)
+        bad += prototype_gate(p, item_id, t)
     else:
         nxt = "accepted" if decision == "keep" else "prototype"
         if decision not in ("keep", "change"):
             bad.append("Decision: a person tries the prototype and writes keep, change or drop")
-        bad += [] if field(t, "Tryout notes") else ["Tryout notes: what the person saw when they tried it"]
+        bad += [] if raw(t, "Tryout notes") else ["Tryout notes: what the person saw when they tried it"]
         if decision == "keep":
             bad += [g for g in [keep_gap(p, by)] if g]
         elif decision == "change" and not by:
@@ -1025,7 +1026,7 @@ def advance_prototype(p, item_id, f):
         for b in bad:
             print(f"  - {b}")
         sys.exit(1)
-    notes = (field(t, "Drop reason") if nxt == "dropped" else field(t, "Tryout notes")).replace("|", "/")
+    notes = (raw(t, "Drop reason") if nxt == "dropped" else raw(t, "Tryout notes")).replace("|", "/")
     t = put_rows(t, "| Date | Decision | Decided by", table_rows(t, "### Decisions") + [[TODAY, decision or "tryout", by, notes]]) if cur == "tryout" or nxt == "dropped" else t
     t = re.sub(r"^- Stage: \w+", f"- Stage: {nxt}", t, count=1, flags=re.M)
     if nxt == "prototype":
@@ -1102,7 +1103,7 @@ def merged_prototypes():
         refs = [r for r in out("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads", "refs/remotes") if r]
         for i in ids:
             pat = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(i)}(?!\d)")
-            hits = [f"commit '{s}'" for s in subjects if pat.search(s)]
+            hits = [f"commit '{s}'" for s in subjects if pat.search(s) and (f"spike/{i}" in s or s.lower().startswith("spike"))]
             for r in refs:
                 name, sha = r.rsplit(" ", 1)
                 if pat.search(name) and sha not in mainline and subprocess.run(["git", "merge-base", "--is-ancestor", sha, ref], cwd=repo).returncode == 0:
@@ -1182,7 +1183,7 @@ def board():
         s = product_summary(p, code)
         rows.append(f"| {p.name} ({code}) | {s['owner']} | {s['active']} | {s['simple']} | {s['last_gate']} | {s['top_risk']} | {s['points']} | {s['units']} / {s['budget'] or 'not set'} | {s['incidents']} | {waiting.get(p.name, 0)} |")
         bl = p / "backlog.md"
-        lines = [f"| {i} | {k} | {s_} | `{path.relative_to(ROOT).as_posix()}` |" for k, i, path, s_ in items(p) if s_ not in ("done", "closed", "routed", "accepted", "dropped")]
+        lines = [f"| {i} | {k} | {s_}{', time box ran out' if k == 'prototype' and s_ == 'prototype' and (time_box_end(path.read_text(encoding='utf-8')) or now()) <= now() else ''} | `{path.relative_to(ROOT).as_posix()}` |" for k, i, path, s_ in items(p) if s_ not in ("done", "closed", "routed", "accepted", "dropped")]
         replace_block(bl, "items", "| ID | Kind | Stage or status | File |\n|----|------|-----------------|------|\n" + "\n".join(lines), "## Open items (generated by `tools/spiral.py board`; do not edit)")
     replace_block(ROOT / "portfolio.md", "board", "\n".join(rows), None)
     print("portfolio.md and each backlog.md updated.")

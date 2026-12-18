@@ -903,10 +903,12 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         self.assertIn(f"- Time box end: {end}", t)
         self.assertRegex(t, r"(?m)^- Decision \(keep, change or drop\):\s*$")
         self.assertIn("| change | Lan | Put the bulk bar under the filter. |", t)
-        self.decide(f, "keep", notes="(second try) bar sits under the filter / works")
-        run(self.ws, "advance", "customer-portal", "CP-P-001")
-        self.assertIn("| keep | Khanh | (second try) bar sits under the filter / works |", f.read_text())
         self.assertFalse(list((self.p / "intake").glob("*.md")))
+        self.assertIn("prototype -> tryout", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        setline(f, "Tryout notes", "(second try) bar sits under the filter / works")
+        self.decide(f, "keep")
+        self.assertIn("tryout -> accepted", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        self.assertIn("| keep | Khanh | (second try) bar sits under the filter / works |", f.read_text())
 
     def test_drop_needs_a_reason(self):
         f, _ = self.proto()
