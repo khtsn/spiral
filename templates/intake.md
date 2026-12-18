@@ -7,6 +7,7 @@ Every request starts here, before it reaches a backlog. The agent restates it, a
 - Date received:
 - From (who asked, where):
 - Original request (copied word for word):
+- From prototype (its ID, when the request started as one):
 
 ## 1. Restate and sharpen
 Make the request deeper, not bigger (`rules/sharpen.md`).

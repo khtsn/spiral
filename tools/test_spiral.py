@@ -755,7 +755,7 @@ class PrototypeHelpers:
         t = t.replace("- Tried by:", f"- Tried by: {by}", 1) if "- Tried by: " not in t else t
         t = t.replace("- Tryout notes:", f"- Tryout notes: {notes}", 1) if "- Tryout notes: " not in t else t
         t = t.replace("- Decision (keep, change or drop):", f"- Decision (keep, change or drop): {decision}", 1)
-        t = t.replace("- Decided by (keep: the product owner):", f"- Decided by (keep: the product owner): {by}", 1)
+        t = t.replace("- Decided by (only the product owner can keep):", f"- Decided by (only the product owner can keep): {by}", 1)
         if reason:
             t = t.replace("- Drop reason (one line):", f"- Drop reason (one line): {reason}", 1)
         f.write_text(t)
@@ -864,7 +864,7 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         self.assertIn("product owner", r.stdout)
         self.assertIn("Khanh", r.stdout)
         self.assertFalse(list((self.p / "intake").glob("*.md")))
-        f.write_text(f.read_text().replace("(keep: the product owner): Lan", "(keep: the product owner): Khanh"))
+        f.write_text(f.read_text().replace("(only the product owner can keep): Lan", "(only the product owner can keep): Khanh"))
         r = run(self.ws, "advance", "customer-portal", "CP-P-001")
         self.assertIn("tryout -> accepted", r.stdout)
         self.assertIn("CP-IN-001", r.stdout)
@@ -915,7 +915,7 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
 
     def test_nothing_moves_a_prototype_into_a_lane(self):
         f, _ = self.proto()
-        self.assertIn("routed to the simple lane", run(self.ws, "new-simple", "customer-portal", "quick-tags", ok=False).stdout)
+        self.assertIn("Intake comes first", run(self.ws, "new-simple", "customer-portal", "quick-tags", ok=False).stdout)
         self.assertIn("prove is for simple lane items", run(self.ws, "prove", "customer-portal", "CP-P-001", ok=False).stdout)
         self.assertIn("escalate is for simple lane items", run(self.ws, "escalate", "customer-portal", "CP-P-001", ok=False).stdout)
         run(self.ws, "advance", "customer-portal", "CP-P-001")

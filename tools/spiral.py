@@ -3,6 +3,9 @@
 
 Commands:
   new-product <slug> <CODE> <owner>       copy templates/product/ and add a portfolio line
+  new-prototype <slug> <short-name> feature clear-goal no-money no-personal-data no-security
+                                          next <CODE>-P-<n> prototype file; each word confirms one entry check line
+  extend <slug> <ID> <owner>              one more time box for a prototype, granted by the product owner
   new-intake <slug> <short-name>          next <CODE>-IN-<n> request file
   new-cycle <slug> <short-name>           next <CODE>-C<n> cycle folder
   new-fast-lane <slug> <short-name>       next <CODE>-<n> fast lane file
@@ -13,7 +16,7 @@ Commands:
   tools [task]                            which tools are installed, and which tasks they unblock
   checkout <slug> <ID> <short-name> [kind] clone if needed, then a worktree, branch and scratch folder for one task
   scratch                                 inside a worktree made by Orca or by hand: .scratch/ with inputs, scripts, outputs, ignored by git
-  advance <slug> <ID> [worktree]          move a cycle, simple or fast lane item to its next stage, only if its proof is in place
+  advance <slug> <ID> [worktree]          move a prototype, cycle, simple or fast lane item to its next stage, only if its proof is in place
   prove <slug> <ID> [worktree]            simple lane: run the acceptance test command per criterion, save proof files, record the commit
   escalate <slug> <ID>                    simple lane: move the item and its proof into a new full cycle
   board                                   rebuild the portfolio status table and each backlog's open items from the files
@@ -103,10 +106,15 @@ def new_product(slug, code, owner):
 
 def new_intake(slug, name):
     p, code = product(slug)
+    f, _ = make_intake(p, code, name)
+    print(f"Created {f.relative_to(ROOT)}")
+
+
+def make_intake(p, code, name):
     n = next_number(p / "intake", rf"{code}-IN-(\d+)")
     f = p / "intake" / f"{TODAY}-{code}-IN-{n:03d}-{short(name)}.md"
     f.write_text(stamp((ROOT / "templates" / "intake.md").read_text(encoding="utf-8")).replace("<short title>", f"{code}-IN-{n:03d} {name}"), encoding="utf-8")
-    print(f"Created {f.relative_to(ROOT)}")
+    return f, f"{code}-IN-{n:03d}"
 
 
 def new_cycle(slug, name):
@@ -241,6 +249,7 @@ def check():
     for f in ROOT.glob("products/*/fast-lane/*.md"):
         if stage_of(f.read_text(encoding="utf-8")) not in FAST_STAGES:
             bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(FAST_STAGES)}")
+    bad += prototype_errors()
     for f in ROOT.glob("products/**/*.md"):
         for line in f.read_text(encoding="utf-8").splitlines():
             if line.startswith("- Linear:") and line.strip() != "- Linear:" and not linear_line(line):
@@ -391,10 +400,13 @@ def repo_info(p):
     return url.group(1), branch.group(1) if branch else "main"
 
 
-def checkout(slug, item_id, name, kind="feat"):
+def checkout(slug, item_id, name, kind=None):
     p, code = product(slug)
-    if not re.match(rf"^{code}-(IN-|INC-|C)?\d+$", item_id):
+    if not re.match(rf"^{code}-(IN-|INC-|P-|C)?\d+$", item_id):
         fail(f"ID must belong to this product, for example {code}-118 or {code}-C017.")
+    kind = kind or ("spike" if f"{code}-P-" in item_id else "feat")
+    if f"{code}-P-" in item_id and kind != "spike":
+        fail("A prototype gets a preview branch spike/<ID>-<short-name>, never merged (process/0-prototype.md).")
     if kind not in ("feat", "fix", "chore", "docs", "test", "refactor", "spike"):
         fail("Kind must be feat, fix, chore, docs, test, refactor or spike.")
     short(name)
@@ -449,7 +461,7 @@ def cleanup(flag=None):
                 continue
             found = True
             item = Path(path.group(1)).name.split("-")
-            item_id = "-".join(item[:3]) if len(item) > 2 and item[1] in ("IN",) else "-".join(item[:2])
+            item_id = "-".join(item[:3]) if len(item) > 2 and item[1] in ("IN", "P") else "-".join(item[:2])
             scratch = w / "scratch" / slug / item_id
             print(f"merged: {path.group(1)} (branch {br.group(1)}), scratch {scratch if scratch.exists() else 'none'}")
             if apply:
@@ -574,6 +586,8 @@ def items(p):
         out.append(("fast lane", re.search(r"[A-Z]+-\d+", f.name).group(), f, stage_of(f.read_text(encoding="utf-8"))))
     for f in sorted((p / "simple").glob("*.md")) if (p / "simple").exists() else []:
         out.append(("simple", re.search(r"[A-Z]+-\d+", f.name).group(), f, stage_of(f.read_text(encoding="utf-8"))))
+    for f in sorted((p / "prototypes").glob("*.md")) if (p / "prototypes").exists() else []:
+        out.append(("prototype", re.search(r"[A-Z]+-P-\d+", f.name).group(), f, stage_of(f.read_text(encoding="utf-8"))))
     for f in sorted((p / "incidents").glob("*.md")) if (p / "incidents").exists() else []:
         out.append(("incident", re.search(r"[A-Z]+-INC-\d+", f.name).group(), f, field(f.read_text(encoding="utf-8"), "Status") or "open"))
     for f in sorted((p / "intake").glob("*.md")):
@@ -866,6 +880,238 @@ def escalate(slug, item_id):
     print(f"{item_id} escalated to {cid}: {d.relative_to(ROOT).as_posix()}/ holds the item file and its proof. Next: plan the cycle (process/4-plan.md). The branch keeps its name.")
 
 
+# Prototypes (process/0-prototype.md). The owner's choices for the stage live here, one place each.
+
+PROTOTYPE_TIME_BOX_DAYS = 1
+PROTOTYPE_ENTRY = {
+    "feature": "A new feature or a change to one, not a bug fix or a wording change",
+    "clear-goal": "The goal is clear: who it is for and what it should let them do",
+    "no-money": "Touches no money, payments or billing",
+    "no-personal-data": "Touches no personal data, including anything tied to a named customer or account, such as their orders",
+    "no-security": "Touches no security setting",
+}
+PROTOTYPE_KEEP_BY = "owner"
+PROTOTYPE_STAGES = ["prototype", "tryout", "accepted", "dropped"]
+PROTOTYPE_GUARDS = ["Runs only in the sandbox or preview location", "Fake or copied data only"]
+NOT_SANDBOX = re.compile(r"\b(prod|production|live|release|released)\b", re.I)
+REAL_DATA = re.compile(r"\b(prod|production|live|real)\b", re.I)
+WHEN = "%Y-%m-%d %H:%M"
+
+
+def now():
+    return datetime.datetime.now(TZ).replace(second=0, microsecond=0, tzinfo=None)
+
+
+def parse_when(text):
+    try:
+        return datetime.datetime.strptime((text or "").strip(), WHEN)
+    except ValueError:
+        return None
+
+
+def add_working_days(start, days):
+    end = start
+    while days:
+        end += datetime.timedelta(days=1)
+        if end.weekday() < 5:
+            days -= 1
+    return end
+
+
+def time_box_end(t):
+    if field(t, "Extension granted by"):
+        return parse_when(field(t, "Extension new end"))
+    return parse_when(field(t, "Time box end"))
+
+
+def prototype_name(f):
+    return re.match(r"\d{4}-\d\d-\d\d-[A-Z]+-P-\d+-(.+)\.md$", f.name).group(1)
+
+
+def owner_of(p):
+    return field((p / "overview.md").read_text(encoding="utf-8"), "Owner")
+
+
+def keep_gap(p, name):
+    owner = owner_of(p)
+    if not name:
+        return "Decided by: the name of the person who kept it"
+    if PROTOTYPE_KEEP_BY == "owner" and name.strip().lower() != owner.strip().lower():
+        return f"Decided by is {name}: only the product owner ({owner}) can keep a prototype"
+    return ""
+
+
+def new_prototype(slug, name, *words):
+    p, code = product(slug)
+    short(name)
+    missing = [w for w in PROTOTYPE_ENTRY if w not in words]
+    unknown = [w for w in words if w not in PROTOTYPE_ENTRY]
+    if missing or unknown:
+        lines = [f"  - {w}: {PROTOTYPE_ENTRY[w]}" for w in missing] + [f"  - {w}: not an entry check word" for w in unknown]
+        fail("Not prototype first: start at intake instead (new-intake, process/1-intake.md). Each word confirms one line of the entry check; "
+             "missing or unknown:\n" + "\n".join(lines) + f"\nWhen every line is true: new-prototype {slug} {name} " + " ".join(PROTOTYPE_ENTRY))
+    d = p / "prototypes"
+    d.mkdir(exist_ok=True)
+    n = next_number(d, rf"{code}-P-(\d+)")
+    pid = f"{code}-P-{n:03d}"
+    f = d / f"{TODAY}-{pid}-{name}.md"
+    start = now()
+    end = add_working_days(start, PROTOTYPE_TIME_BOX_DAYS)
+    s = stamp((ROOT / "templates" / "prototype.md").read_text(encoding="utf-8")).replace("<short title>", f"{pid} {name}")
+    s = s.replace("- Date:", f"- Date: {TODAY}", 1).replace("- Owner:", f"- Owner: {owner_of(p)}", 1)
+    s = s.replace("the request starts at intake instead.\n", "the request starts at intake instead.\n" + "".join(f"- [x] {line}\n" for line in PROTOTYPE_ENTRY.values()), 1)
+    s = s.replace("- Time box start:", f"- Time box start: {start:{WHEN}}", 1).replace("- Time box end:", f"- Time box end: {end:{WHEN}}", 1)
+    f.write_text(s, encoding="utf-8")
+    print(f"Created {f.relative_to(ROOT).as_posix()}. Time box ends {end:{WHEN}}. Copy the request in word for word, build it in a sandbox "
+          f"or on a preview branch spike/{pid}-{name} with fake or copied data, fill the guards, then advance it to tryout.")
+
+
+def prototype_gate(p, t):
+    bad = [f"entry check not ticked: {line} (if it is not true, the request starts at intake)" for line in PROTOTYPE_ENTRY.values() if not ticked(t, line)]
+    bad += [f"guards: tick '{g}'" for g in PROTOTYPE_GUARDS if not ticked(t, g)]
+    if not raw(t, "Request"):
+        bad.append("Request: copy the request in word for word")
+    loc = raw(t, "Sandbox or preview location")
+    base = field((p / "overview.md").read_text(encoding="utf-8"), "Default branch") or "main"
+    if not loc:
+        bad.append("Sandbox or preview location: where a person can try it (a sandbox, or a preview branch)")
+    elif NOT_SANDBOX.search(loc):
+        bad.append(f"Sandbox or preview location '{loc}': a prototype never deploys to production or releases; use a sandbox or a preview branch")
+    elif {base, f"origin/{base}"} & {w.strip(",.;") for w in loc.split()}:
+        bad.append(f"Sandbox or preview location '{loc}' is the default branch {base}; use a preview branch")
+    data = raw(t, "Data used")
+    if first_word(data) not in ("fake", "copied"):
+        bad.append("Data used: fake or copied data only, then where it came from")
+    elif REAL_DATA.search(data):
+        bad.append(f"Data used '{data}': never a production database or real customer data")
+    end = time_box_end(t)
+    if not end:
+        bad.append("Time box end: missing or not YYYY-MM-DD HH:MM")
+    elif now() > end:
+        bad.append(f"the time box ran out at {end:{WHEN}}: back to the owner, who drops it (Decision drop, with a reason) or grants one more time box with extend")
+    return bad
+
+
+def advance_prototype(p, item_id, f):
+    t = f.read_text(encoding="utf-8")
+    cur = stage_of(t)
+    if cur not in PROTOTYPE_STAGES:
+        fail(f"{f.relative_to(ROOT).as_posix()} has no valid '- Stage:' line ({', '.join(PROTOTYPE_STAGES)}).")
+    if cur == "accepted":
+        fail(f"{item_id} is already accepted: the work goes on in intake {field(t, 'Intake opened on keep')} and the lane it routes to. Nothing moves from a prototype to a lane, release or ship.")
+    if cur == "dropped":
+        fail(f"{item_id} is already dropped.")
+    decision, by = first_word(field(t, "Decision")), field(t, "Decided by")
+    bad = []
+    if decision == "drop":
+        nxt = "dropped"
+        bad += [] if by else ["Decided by: the name of the person who dropped it"]
+        bad += [] if field(t, "Drop reason") else ["Drop reason: one line on why"]
+    elif cur == "prototype":
+        nxt = "tryout"
+        bad += [f"Decision is '{decision}': before the tryout only drop applies"] if decision else []
+        bad += prototype_gate(p, t)
+    else:
+        nxt = "accepted" if decision == "keep" else "prototype"
+        if decision not in ("keep", "change"):
+            bad.append("Decision: a person tries the prototype and writes keep, change or drop")
+        bad += [] if field(t, "Tryout notes") else ["Tryout notes: what the person saw when they tried it"]
+        if decision == "keep":
+            bad += [g for g in [keep_gap(p, by)] if g]
+        elif decision == "change" and not by:
+            bad.append("Decided by: who asked for the change")
+    if bad:
+        print(f"{item_id} stays at {cur}. Missing:")
+        for b in bad:
+            print(f"  - {b}")
+        sys.exit(1)
+    notes = (field(t, "Drop reason") if nxt == "dropped" else field(t, "Tryout notes")).replace("|", "/")
+    t = put_rows(t, "| Date | Decision | Decided by", table_rows(t, "### Decisions") + [[TODAY, decision or "tryout", by, notes]]) if cur == "tryout" or nxt == "dropped" else t
+    t = re.sub(r"^- Stage: \w+", f"- Stage: {nxt}", t, count=1, flags=re.M)
+    if nxt == "prototype":
+        t = re.sub(r"^(- Decision \(keep, change or drop\):).*$", r"\1", t, count=1, flags=re.M)
+        t = re.sub(r"^(- Decided by \(only the product owner can keep\):).*$", r"\1", t, count=1, flags=re.M)
+    if nxt == "accepted":
+        _, code = product(p.name)
+        path, iid = make_intake(p, code, prototype_name(f))
+        it = path.read_text(encoding="utf-8").replace("- Date received:", f"- Date received: {TODAY}", 1)
+        it = it.replace("- From (who asked, where):", f"- From (who asked, where): {raw(t, 'From')}", 1)
+        it = it.replace("- Original request (copied word for word):", f"- Original request (copied word for word): {raw(t, 'Request')}", 1)
+        it = it.replace("- From prototype (its ID, when the request started as one):", f"- From prototype (its ID, when the request started as one): {item_id}", 1)
+        path.write_text(it, encoding="utf-8")
+        t = re.sub(r"^- Intake opened on keep:.*$", f"- Intake opened on keep: {iid}", t, count=1, flags=re.M)
+    f.write_text(t, encoding="utf-8")
+    print(f"{item_id}: {cur} -> {nxt}")
+    if nxt == "accepted":
+        print(f"Opened intake {iid}: {path.relative_to(ROOT).as_posix()}. Next: intake (process/1-intake.md), with the tryout notes as evidence.")
+    linear_note(f, f"Stage: {cur} -> {nxt} (spiral)", nxt)
+
+
+def extend(slug, item_id, who):
+    p, kind, f = find_item(slug, item_id)
+    if kind != "prototype":
+        fail(f"{item_id} is a {kind}; extend is for prototypes.")
+    t = f.read_text(encoding="utf-8")
+    if stage_of(t) != "prototype":
+        fail(f"{item_id} is at {stage_of(t)}; only a prototype at the prototype stage gets more time.")
+    owner = owner_of(p)
+    if who.strip().lower() != owner.strip().lower():
+        fail(f"Only the product owner ({owner}) grants one more time box; {who} is not the product owner.")
+    if field(t, "Extension granted by"):
+        fail(f"{item_id} already had its one extension, granted by {field(t, 'Extension granted by')}. The owner drops it (Decision drop, with a reason).")
+    end = add_working_days(now(), PROTOTYPE_TIME_BOX_DAYS)
+    t = re.sub(r"^(- Extension granted by[^:\n]*:).*$", lambda m: f"{m.group(1)} {owner}", t, count=1, flags=re.M)
+    t = re.sub(r"^(- Extension new end[^:\n]*:).*$", lambda m: f"{m.group(1)} {end:{WHEN}}", t, count=1, flags=re.M)
+    f.write_text(t, encoding="utf-8")
+    print(f"{item_id}: one more time box granted by {owner}, extended to {end:{WHEN}}.")
+
+
+def prototype_errors():
+    bad = []
+    for f in ROOT.glob("products/*/prototypes/*.md"):
+        t, rel = f.read_text(encoding="utf-8"), f.relative_to(ROOT).as_posix()
+        s = stage_of(t)
+        if s not in PROTOTYPE_STAGES:
+            bad.append(f"{rel}: '- Stage:' must be one of {', '.join(PROTOTYPE_STAGES)}")
+            continue
+        if s in ("prototype", "tryout"):
+            bad += [f"{rel}: entry check not ticked: {line}; the request starts at intake" for line in PROTOTYPE_ENTRY.values() if not ticked(t, line)]
+        end = time_box_end(t)
+        if s == "prototype" and not end:
+            bad.append(f"{rel}: time box end missing or unreadable")
+        elif s == "prototype" and now() > end:
+            bad.append(f"{rel}: past its time box (ended {end:{WHEN}}); the owner drops it or grants one more time box with extend")
+    return bad + merged_prototypes()
+
+
+def merged_prototypes():
+    """Prototype branches merged to the default branch, as far as the local clone in <work>/repos/<slug> shows (no fetch)."""
+    bad = []
+    for p in sorted((ROOT / "products").iterdir()) if (ROOT / "products").exists() else []:
+        repo = work_root() / "repos" / p.name
+        if not (p / "overview.md").exists() or not (repo / ".git").exists():
+            continue
+        ids = [i for k, i, path, s in items(p) if k == "prototype"]
+        base = field((p / "overview.md").read_text(encoding="utf-8"), "Default branch") or "main"
+        ref = next((r for r in (f"origin/{base}", base) if subprocess.run(["git", "rev-parse", "--verify", "-q", f"{r}^{{commit}}"], cwd=repo, capture_output=True).returncode == 0), None)
+        if not ids or not ref:
+            continue
+        out = lambda *a: subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True).stdout.split("\n")
+        mainline = set(out("rev-list", "--first-parent", ref))
+        subjects = out("log", ref, "--format=%s")
+        refs = [r for r in out("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads", "refs/remotes") if r]
+        for i in ids:
+            pat = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(i)}(?!\d)")
+            hits = [f"commit '{s}'" for s in subjects if pat.search(s)]
+            for r in refs:
+                name, sha = r.rsplit(" ", 1)
+                if pat.search(name) and sha not in mainline and subprocess.run(["git", "merge-base", "--is-ancestor", sha, ref], cwd=repo).returncode == 0:
+                    hits.append(f"branch {name}")
+            if hits:
+                bad.append(f"products/{p.name}: prototype {i} merged to {base} in {repo} ({hits[0]}); prototype code never merges, a lane rebuilds it or covers it with tests")
+    return bad
+
+
 def advance(slug, item_id, tree=None):
     p, kind, path = find_item(slug, item_id)
     if kind == "cycle":
@@ -874,8 +1120,10 @@ def advance(slug, item_id, tree=None):
         main, stages, check_fn = path, FAST_STAGES, fast_gate
     elif kind == "simple":
         main, stages, check_fn = path, SIMPLE_STAGES, simple_gate
+    elif kind == "prototype":
+        return advance_prototype(p, item_id, path)
     else:
-        fail(f"{item_id} is an {kind}; only cycles, simple lane items and fast lane items have stages.")
+        fail(f"{item_id} is an {kind}; only prototypes, cycles, simple lane items and fast lane items have stages.")
     cur = stage_of(main.read_text(encoding="utf-8"))
     if cur not in stages:
         fail(f"{main.relative_to(ROOT)} has no valid '- Stage:' line.")
@@ -934,7 +1182,7 @@ def board():
         s = product_summary(p, code)
         rows.append(f"| {p.name} ({code}) | {s['owner']} | {s['active']} | {s['simple']} | {s['last_gate']} | {s['top_risk']} | {s['points']} | {s['units']} / {s['budget'] or 'not set'} | {s['incidents']} | {waiting.get(p.name, 0)} |")
         bl = p / "backlog.md"
-        lines = [f"| {i} | {k} | {s_} | `{path.relative_to(ROOT).as_posix()}` |" for k, i, path, s_ in items(p) if s_ not in ("done", "closed", "routed")]
+        lines = [f"| {i} | {k} | {s_} | `{path.relative_to(ROOT).as_posix()}` |" for k, i, path, s_ in items(p) if s_ not in ("done", "closed", "routed", "accepted", "dropped")]
         replace_block(bl, "items", "| ID | Kind | Stage or status | File |\n|----|------|-----------------|------|\n" + "\n".join(lines), "## Open items (generated by `tools/spiral.py board`; do not edit)")
     replace_block(ROOT / "portfolio.md", "board", "\n".join(rows), None)
     print("portfolio.md and each backlog.md updated.")
@@ -996,6 +1244,10 @@ def inbox_entries():
                 sb = simple_budget(p)
                 if effort_total(t) > sb and not over_budget_yes(t):
                     out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {sb} units)", main))
+            if kind == "prototype" and s == "tryout" and first_word(field(t, "Decision")) not in ("keep", "change", "drop"):
+                ask = (5, "try the prototype, then keep, change or drop (only the product owner keeps)")
+            if kind == "prototype" and s == "prototype" and (time_box_end(t) or now()) <= now() and not first_word(field(t, "Decision")) == "drop":
+                ask = (4, "the time box ran out: the owner drops it or grants one more time box")
             if ask:
                 out.append((ask[0], -risk, p.name, i, ask[1], main))
     return sorted(out)
@@ -1032,7 +1284,8 @@ def process_eval(cmd, answers=None):
         ok = all(str(a.get(k, "")).lower() == str(v).lower() for k, v in c["expect"].items())
         right += ok
         print(f"{'pass' if ok else 'FAIL'}  {c['id']}  expected {c['expect']}  got {a or 'nothing'}")
-        if not ok and c.get("hard"):
+        hard_key_miss = any(str(a.get(k, "")).lower() != str(c["expect"][k]).lower() for k in c.get("hard_keys", []))
+        if (not ok and c.get("hard")) or hard_key_miss:
             hard_miss.append(c["id"])
     share = right / len(cases)
     print(f"\n{right} of {len(cases)} right ({share:.0%}). Needs 90% and every hard case.")
@@ -1045,7 +1298,7 @@ def process_eval(cmd, answers=None):
 # Linear
 
 LINEAR_URL = "https://api.linear.app/graphql"
-STAGE_TO_STATE = {"intake": "backlog", "plan": "unstarted", "risk": "unstarted", "build": "started", "verify": "started",
+STAGE_TO_STATE = {"prototype": "backlog", "tryout": "backlog", "accepted": "unstarted", "dropped": "canceled", "intake": "backlog", "plan": "unstarted", "risk": "unstarted", "build": "started", "verify": "started",
                   "gate": "started", "release": "started", "review": "started", "prove": "started", "look": "started",
                   "ship": "started", "done": "completed", "closed": "completed"}
 
@@ -1221,7 +1474,7 @@ def linear(cmd="check", *args):
         fail(str(e))
 
 
-COMMANDS = {"new-product": new_product, "new-intake": new_intake, "new-cycle": new_cycle,
+COMMANDS = {"new-product": new_product, "new-prototype": new_prototype, "extend": extend, "new-intake": new_intake, "new-cycle": new_cycle,
             "new-fast-lane": new_fast_lane, "new-simple": new_simple, "prove": prove, "escalate": escalate, "new-incident": new_incident, "new-nightly": new_nightly, "check": check,
             "tools": tools, "checkout": checkout, "cleanup": cleanup, "scratch": scratch,
             "advance": advance, "board": board, "inbox": inbox, "process-eval": process_eval, "linear": linear}
