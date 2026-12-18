@@ -2,6 +2,7 @@
 
 ## Branches and commits
 - One branch per item, named <type>/<item-id>-<short-name> (for example feat/PAY-12-refund-limit).
+- A prototype's preview branch is spike/<prototype ID>-<short-name> (for example spike/PAY-P-003-refund-preview). It is a draft: never merged to the default branch, never released. A lane that reuses its code does so on the lane item's own branch, with tests (`process/0-prototype.md`).
 - Small commits with a clear message: what changed and why. Agents note the model and effort in the commit body.
 - Tests committed before or with the code they cover.
 

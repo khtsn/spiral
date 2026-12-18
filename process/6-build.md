@@ -12,7 +12,7 @@ Tests are written before code. The order is: acceptance tests from the spec duri
 | System | The whole product end to end in staging, including agent evals | Before the eval gate |
 | Acceptance | The spec's acceptance criteria as Given / When / Then, plus the owner trying it | At the eval gate |
 
-Rules for agents: tests are committed before the code they cover, a bug fix starts with a failing test, and no agent may change, skip or delete an approved test to make it pass without a person's sign-off. Deterministic tests must always pass; agent output quality passes on the eval thresholds set in Plan.
+Rules for agents: tests are committed before the code they cover, a bug fix starts with a failing test, prototype code (`process/0-prototype.md`) is a draft that is rebuilt test first or covered by tests before it merges, and no agent may change, skip or delete an approved test to make it pass without a person's sign-off. Deterministic tests must always pass; agent output quality passes on the eval thresholds set in Plan.
 
 ## Rules while building
 - No narration, commented-out code or workaround comments (`rules/no-comments.md`).
