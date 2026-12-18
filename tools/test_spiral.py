@@ -55,6 +55,22 @@ class TableRows(unittest.TestCase):
         self.assertEqual(s.effort_total(two), 4)
 
 
+class TimeZone(unittest.TestCase):
+    def test_today_falls_back_to_utc_plus_7_without_tz_data(self):
+        import datetime
+        import zoneinfo
+        from unittest import mock
+
+        def missing(key):
+            raise zoneinfo.ZoneInfoNotFoundError(f"No time zone found with key {key}")
+
+        with mock.patch.object(zoneinfo, "ZoneInfo", missing):
+            s = load_spiral()
+        utc7 = datetime.timezone(datetime.timedelta(hours=7))
+        self.assertEqual(s.TZ.utcoffset(None), datetime.timedelta(hours=7))
+        self.assertEqual(s.TODAY, datetime.datetime.now(utc7).date().isoformat())
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

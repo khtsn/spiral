@@ -4,6 +4,9 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 4.2.1 (2026-12-18)
+- PATCH: tool fix. `tools/spiral.py` no longer crashes at import when the Python running it has no IANA time zone data (for example Python 3.14 on Windows without the `tzdata` package). When `ZoneInfo("Asia/Ho_Chi_Minh")` raises `ZoneInfoNotFoundError`, `local_tz()` falls back to a fixed UTC+7 offset; Vietnam has no daylight saving, so dates are the same. No new dependency. A new test in `tools/test_spiral.py` simulates missing time zone data and checks that today's date comes from UTC+7.
+
 ## 4.2.0 (2026-12-18)
 - The owner answered the seven questions left open by 3.5.0 (`process/3-delegate.md`). Fact-check: Codex on `gpt-6.3-astra` with live web search, effort high (`rules/research.md`, `templates/repo/research-setup.md`). Evals keep the other-vendor rule: when Claude built the work, Codex on `gpt-6.3-astra` runs and judges the eval; when Codex built it, Claude on the code, prose and judgment class does (`templates/intake.md`).
 - Trivial mechanical edits use both runners: one makes the edit, the other checks it. Codex runs at effort high in every class. The coordinating agent, on the code, prose and judgment class, combines the panel's three reports into one verdict; there is no fourth runner.
