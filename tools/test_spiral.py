@@ -210,7 +210,7 @@ class Workspace(Base):
         self.assertIn("release -> review", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
 
     def test_release_gate_rolled_back_needs_go_on_stage_reached(self):
-        rel = self.release_cycle("rolled back (CP-INC-001)")
+        rel = self.release_cycle("Rolled-back (CP-INC-001)")
         fill(rel, "- Flag or rollout method:", "- Flag or rollout method: flag export_csv")
         fill(rel, "- Rollback tried outside production (date, result):", "- Rollback tried outside production (date, result): 2026-12-19, ok")
         fill(rel, "| 1 Team | | |", "| 1 Team | 2026-12-19 | Khanh |")

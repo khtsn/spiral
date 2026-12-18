@@ -6,7 +6,7 @@ Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when
 
 ## 4.2.5 (2026-12-18)
 - PATCH: tool fix. `advance` from release to review checks three more lines of `release.md`, besides the Outcome line: "Rollback tried outside production (date, result)" is filled and does not start with no, not, none or n/a; "Flag or rollout method" is filled (a release with no flag writes `none`); and the final stage row names who said go. Before, it checked only the Outcome line, so a release with no rollback tried, no flag and no stage go reached the review (pilot benchmark, finding 5b).
-- The final stage row is the last row of the Stages table (`4 Everyone` in the template). For a release rolled back with an incident, it is the last row with a date, the stage the release reached. "Rollback tried" is a line to fill in `templates/cycle/release.md`, not a box, so the gate reads it as filled; the template is unchanged.
+- The final stage row is the last row of the Stages table (`4 Everyone` in the template). For a release rolled back with an incident (an Outcome starting with roll, as in rolled back or rollback), it is the last row with a date, the stage the release reached. "Rollback tried" is a line to fill in `templates/cycle/release.md`, not a box, so the gate reads it as filled; the template is unchanged.
 - Two new tests in `tools/test_spiral.py` cover a full release and a rolled-back one. No routing change, so the process evals were not rerun.
 
 ## 4.2.4 (2026-12-18)

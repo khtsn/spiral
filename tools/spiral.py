@@ -631,7 +631,7 @@ def cycle_gate(d, current):
         if not raw(rt, "Flag or rollout method"):
             bad.append("release.md: 'Flag or rollout method' is empty (write none if the release has no flag)")
         rows = table_rows(rt, "| Stage | Date")
-        if first_word(outcome) == "rolled":
+        if first_word(outcome).startswith("roll"):
             rows = [r for r in rows if len(r) > 2 and r[1]]
         if not rows:
             bad.append("release.md: fill the date and who said go on the last stage the release reached")
