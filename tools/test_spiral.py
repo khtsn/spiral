@@ -161,7 +161,7 @@ class Workspace(Base):
                                             "\n| CP-3 | unit | a | b | c | d | |\n| CP-4 | unit | a | b | c | d | covered by CP-1, green |")
         r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
         self.assertIn("not green: CP-2 (not run), CP-3 (empty), CP-4 (covered by CP-1, green)", r.stdout)
-        self.assertNotIn("CP-1", r.stdout)
+        self.assertNotIn("CP-1 (", r.stdout)
         self.assertNotIn("still red", r.stdout)
         fill(d / "test-plan.md", "| not run |", "| green |")
         fill(d / "test-plan.md", "| d | |", "| d | Green |")

@@ -599,11 +599,13 @@ def cycle_gate(d, current):
     if current == "risk":
         return [] if field(c, "Review decision") else ["cycle.md 2b: the prototype review decision (go ahead / change the plan / drop) is empty"]
     if current == "build":
-        rows = table_rows(tp, "| ID | Level")
+        rows = [r for r in table_rows(tp, "| ID | Level") if any(r)]
         if not rows:
             return ["test-plan.md: no test cases listed"]
-        red = [r[0] for r in rows if r and "red" in r[-1].lower()]
-        return [f"test-plan.md: still red: {', '.join(red)}"] if red else []
+        red = [r[0] for r in rows if re.match(r"red\b", r[-1].lower())]
+        other = [f"{r[0]} ({r[-1] or 'empty'})" for r in rows if not re.match(r"(green|red)\b", r[-1].lower())]
+        bad = [f"test-plan.md: still red: {', '.join(red)}"] if red else []
+        return bad + ([f"test-plan.md: status is not green: {', '.join(other)}"] if other else [])
     if current == "verify":
         cr = (d / "comment-review.md").read_text(encoding="utf-8") if (d / "comment-review.md").exists() else ""
         need = ["All MUST KILL flags fixed", "No comments left outside"]
