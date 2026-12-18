@@ -206,6 +206,84 @@ class Workspace(Base):
         self.assertNotEqual(run(self.ws, "process-eval", "score", str(bad), ok=False).returncode, 0)
 
 
+class FastLane(Base):
+    def item(self, kind):
+        run(self.ws, "new-fast-lane", "customer-portal", "fix-total")
+        f = first(self.p / "fast-lane")
+        fill(f, "- Type: bug fix / clarify requirement / small task / wording", f"- Type: {kind}")
+        fill(f, "- [ ] Estimate is 3 points or less", "- [x] Estimate is 3 points or less")
+        return f
+
+    def advance(self, ok=True):
+        return run(self.ws, "advance", "customer-portal", "CP-001", ok=ok).stdout
+
+    def test_bug_fix_needs_failing_test_and_proof_not_person_approved(self):
+        f = self.item("bug fix")
+        fill(f, "- [ ] Person approved", "- [x] Person approved")
+        out = self.advance(ok=False)
+        self.assertIn("stays at build", out)
+        self.assertIn("Failing test added", out)
+        self.assertIn("Test passes", out)
+        self.assertIn("Bug no longer reproduces", out)
+        fill(f, "- Failing test added (link):", "- Failing test added (link): https://example.test/pr/1")
+        fill(f, "- [ ] Test passes", "- [x] Test passes")
+        fill(f, "- [ ] Bug no longer reproduces", "- [x] Bug no longer reproduces")
+        self.assertIn("build -> review", self.advance())
+        out = self.advance(ok=False)
+        self.assertIn("One person reviewed the change", out)
+        self.assertIn("approve and merge", run(self.ws, "inbox").stdout)
+        fill(f, "- [ ] One person reviewed the change", "- [x] One person reviewed the change")
+        self.assertIn("review -> done", self.advance())
+
+    def test_small_task_needs_code_boxes_then_person(self):
+        f = self.item("small task (intake CP-IN-001)")
+        out = self.advance(ok=False)
+        for box in ("Unit test written first", "Existing unit and integration tests still pass", "Comment review run on the diff"):
+            self.assertIn(box, out)
+        for box in ("Unit test written first", "Existing unit and integration tests still pass", "Comment review run on the diff"):
+            fill(f, f"- [ ] {box}", f"- [x] {box}")
+        self.assertIn("build -> review", self.advance())
+        out = self.advance(ok=False)
+        self.assertIn("Person approved", out)
+        self.assertIn("Unslop lint passes", out)
+        fill(f, "- [ ] Person approved", "- [x] Person approved")
+        fill(f, "- [ ] Unslop lint passes", "- [x] Unslop lint passes")
+        self.assertIn("review -> done", self.advance())
+
+    def test_wording_needs_draft_then_person(self):
+        f = self.item("wording")
+        self.assertIn("Draft", self.advance(ok=False))
+        fill(f, "- Draft (by agent):", "- Draft (by agent): new button label")
+        self.assertIn("build -> review", self.advance())
+        fill(f, "- [ ] Person approved", "- [x] Person approved")
+        self.assertIn("Unslop lint passes", self.advance(ok=False))
+        fill(f, "- [ ] Unslop lint passes", "- [x] Unslop lint passes")
+        self.assertIn("review -> done", self.advance())
+
+    def test_clarify_requirement_needs_decision_then_log(self):
+        f = self.item("clarify requirement")
+        self.assertIn("Decision and why", self.advance(ok=False))
+        fill(f, "- Decision and why:", "- Decision and why: totals include tax, the owner chose it")
+        self.assertIn("build -> review", self.advance())
+        self.assertIn("Logged in decision-log.md", self.advance(ok=False))
+        fill(f, "- [ ] Logged in decision-log.md", "- [x] Logged in decision-log.md")
+        self.assertIn("review -> done", self.advance())
+
+    def test_unfilled_type_is_refused(self):
+        run(self.ws, "new-fast-lane", "customer-portal", "fix-total")
+        f = first(self.p / "fast-lane")
+        fill(f, "- [ ] Estimate is 3 points or less", "- [x] Estimate is 3 points or less")
+        self.assertIn("Type:", self.advance(ok=False))
+
+    def test_review_rechecks_build_boxes(self):
+        f = self.item("bug fix")
+        fill(f, "- Stage: build", "- Stage: review")
+        fill(f, "- [ ] One person reviewed the change", "- [x] One person reviewed the change")
+        out = self.advance(ok=False)
+        self.assertIn("stays at review", out)
+        self.assertIn("Test passes", out)
+
+
 def first(folder):
     """The one item in a folder, skipping .keep and other dotfiles."""
     return next(x for x in sorted(folder.iterdir()) if not x.name.startswith("."))

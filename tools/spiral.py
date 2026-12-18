@@ -471,6 +471,13 @@ def cleanup(flag=None):
 
 CYCLE_STAGES = ["plan", "risk", "build", "verify", "gate", "release", "review", "done"]
 FAST_STAGES = ["build", "review", "done"]
+FAST_TYPES = {
+    "bug fix": (["Failing test added (link)"], ["Test passes", "Bug no longer reproduces"], ["One person reviewed the change"]),
+    "clarify requirement": (["Decision and why"], [], ["Logged in decision-log.md"]),
+    "small task": ([], ["Unit test written first and failing", "Existing unit and integration tests still pass",
+                        "Comment review run on the diff"], ["Person approved", "Unslop lint passes"]),
+    "wording": (["Draft (by agent)"], [], ["Person approved", "Unslop lint passes"]),
+}
 SIMPLE_STAGES = ["intake", "build", "prove", "look", "ship", "done", "closed"]
 SIMPLE_CHECK = ["Estimate is 5 to 8 points", "Easy to undo, behind a flag or a revert", "Touches no money, payments or billing",
                 "Touches no personal or sensitive data", "Touches no security setting", "No large user reach",
@@ -625,13 +632,25 @@ def cycle_gate(d, current):
     return ["already done"]
 
 
+def fast_type(t):
+    v = raw(t, "Type").lower()
+    return "" if " / " in v else next((k for k in FAST_TYPES if v.startswith(k)), "")
+
+
 def fast_gate(f, current):
     t = f.read_text(encoding="utf-8")
-    if current == "build":
-        return [] if ticked(t, "Estimate is 3 points or less") else ["tick 'Estimate is 3 points or less' (otherwise it belongs in a cycle)"]
+    if current not in ("build", "review"):
+        return ["already done"]
+    kind = fast_type(t)
+    if not kind:
+        return ["Type: write one of bug fix, clarify requirement, small task or wording"]
+    fields, build_ticks, review_ticks = FAST_TYPES[kind]
+    bad = [] if ticked(t, "Estimate is 3 points or less") else ["tick 'Estimate is 3 points or less' (otherwise it belongs in a cycle)"]
+    bad += [f"{kind}: fill '{x}'" for x in fields if not raw(t, x)]
+    bad += [f"{kind}: tick '{x}'" for x in build_ticks if not ticked(t, x)]
     if current == "review":
-        return [] if ticked(t, "Person approved") else ["a person ticks 'Person approved'"]
-    return ["already done"]
+        bad += [f"{kind}: a person ticks '{x}'" for x in review_ticks if not ticked(t, x)]
+    return bad
 
 
 def intake_points(t):
@@ -934,7 +953,7 @@ def inbox_entries():
                 continue
             if kind == "intake" and s == "open" and re.search(r"Final score:[ \t]*\d", t):
                 ask = (4, "confirm the route and delegation")
-            if kind == "fast lane" and s == "review" and not ticked(t, "Person approved"):
+            if kind == "fast lane" and s == "review" and fast_gate(path, "review"):
                 ask = (5, "approve and merge")
             if kind == "cycle":
                 if s == "plan" and not cycle_gate(path, "plan") == []:
