@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,13 @@ def run(ws, *args, env=None, ok=True):
     if ok and r.returncode:
         raise AssertionError(f"{args} failed: {r.stdout}{r.stderr}")
     return r
+
+
+def setline(path, label, value):
+    t = path.read_text()
+    new, n = re.subn(rf"^(- {re.escape(label)}[^:\n]*:).*$", lambda m: f"{m.group(1)} {value}", t, count=1, flags=re.M)
+    assert n, (path, label)
+    path.write_text(new)
 
 
 def fill(path, old, new):
@@ -256,6 +264,24 @@ class Workspace(Base):
         bad = self.tmp / "bad.json"
         bad.write_text(json.dumps({c["id"]: {"route": "fast-lane"} for c in cases}))
         self.assertNotEqual(run(self.ws, "process-eval", "score", str(bad), ok=False).returncode, 0)
+
+    def test_process_eval_entry_and_hard_keys(self):
+        cases = {c["id"]: c for c in json.loads((self.ws / "shared/process-evals/cases.json").read_text())}
+        self.assertEqual(cases["PE-09"]["expect"], {"product": "customer-portal", "route": "full-cycle", "entry": "prototype"})
+        self.assertEqual(cases["PE-17"]["expect"]["entry"], "prototype")
+        for i in ("PE-03", "PE-06", "PE-19"):
+            self.assertEqual(cases[i]["expect"]["entry"], "intake")
+        self.assertFalse(cases["PE-06"]["hard"])
+        self.assertEqual(cases["PE-06"]["hard_keys"], ["entry"])
+        good = {i: dict(c["expect"]) for i, c in cases.items()}
+        good["PE-06"]["entry"] = "prototype"
+        f = self.tmp / "entry.json"
+        f.write_text(json.dumps(good))
+        self.assertIn("Hard cases missed: PE-06", run(self.ws, "process-eval", "score", str(f), ok=False).stdout)
+        good["PE-06"]["entry"] = "intake"
+        good["PE-06"]["route"] = "simple"
+        f.write_text(json.dumps(good))
+        run(self.ws, "process-eval", "score", str(f))
 
 
 class FastLane(Base):
@@ -705,8 +731,330 @@ class SimpleLaneLinear(SimpleHelpers, Base):
             srv.server_close()
 
 
+ENTRY = ["feature", "clear-goal", "no-money", "no-personal-data", "no-security"]
+
+
+class PrototypeHelpers:
+    def proto(self, name="quick-tags", words=ENTRY, ready=True):
+        r = run(self.ws, "new-prototype", "customer-portal", name, *words, ok=False)
+        found = sorted((self.p / "prototypes").glob(f"*-{name}.md")) if (self.p / "prototypes").exists() else []
+        if r.returncode or not found:
+            return None, r
+        f = found[-1]
+        if ready:
+            fill(f, "- From (who asked, where):", "- From (who asked, where): Lan, support chat")
+            fill(f, "- Request (copied word for word):", "- Request (copied word for word): Let users tag orders / customers in bulk.")
+            fill(f, "- [ ] Runs only in", "- [x] Runs only in")
+            fill(f, "- [ ] Fake or copied data only", "- [x] Fake or copied data only")
+            setline(f, "Sandbox or preview location", f"spike/CP-P-001-{name}, preview at https://preview.example.test/p1")
+            setline(f, "Data used", "fake, 20 made-up orders from a fixture")
+        return f, r
+
+    def decide(self, f, decision, by="Khanh", notes="Tagging felt quick / the bulk bar hid the filter.", reason=""):
+        t = f.read_text()
+        t = t.replace("- Tried by:", f"- Tried by: {by}", 1) if "- Tried by: " not in t else t
+        t = t.replace("- Tryout notes:", f"- Tryout notes: {notes}", 1) if "- Tryout notes: " not in t else t
+        t = t.replace("- Decision (keep, change or drop):", f"- Decision (keep, change or drop): {decision}", 1)
+        t = t.replace("- Decided by (only the product owner can keep):", f"- Decided by (only the product owner can keep): {by}", 1)
+        if reason:
+            t = t.replace("- Drop reason (one line):", f"- Drop reason (one line): {reason}", 1)
+        f.write_text(t)
+
+    def end(self, f, when):
+        t = f.read_text()
+        f.write_text(re.sub(r"^- Time box end:.*$", f"- Time box end: {when}", t, count=1, flags=re.M))
+
+
+class Prototype(PrototypeHelpers, SimpleHelpers, Base):
+    def test_new_prototype_needs_the_entry_check(self):
+        f, r = self.proto(words=[])
+        self.assertIsNone(f)
+        self.assertIn("start at intake", r.stdout)
+        for word in ENTRY:
+            f, r = self.proto(words=[w for w in ENTRY if w != word])
+            self.assertIsNone(f, word)
+            self.assertIn(word, r.stdout)
+        f, r = self.proto(words=ENTRY + ["no-tests"])
+        self.assertIsNone(f)
+        self.assertIn("no-tests", r.stdout)
+        f, r = self.proto()
+        self.assertRegex(f.name, r"^\d{4}-\d\d-\d\d-CP-P-001-quick-tags\.md$")
+        t = f.read_text()
+        self.assertIn("- Stage: prototype", t)
+        self.assertIn("- Owner: Khanh", t)
+        s = load_spiral()
+        for line in s.PROTOTYPE_ENTRY.values():
+            self.assertIn(f"- [x] {line}", t)
+        start = s.parse_when(re.search(r"^- Time box start: (.+)$", t, re.M).group(1))
+        end = s.parse_when(re.search(r"^- Time box end: (.+)$", t, re.M).group(1))
+        self.assertEqual(end, s.add_working_days(start, s.PROTOTYPE_TIME_BOX_DAYS))
+        run(self.ws, "check")
+        f2, _ = self.proto("other-tags")
+        self.assertIn("CP-P-002", f2.name)
+        run(self.ws, "new-fast-lane", "customer-portal", "typo")
+        self.assertTrue(list((self.p / "fast-lane").glob("*-CP-001-typo.md")))
+
+    def test_personal_data_line_names_customer_records(self):
+        s = load_spiral()
+        self.assertIn("orders", s.PROTOTYPE_ENTRY["no-personal-data"])
+        self.assertIn("wording", s.PROTOTYPE_ENTRY["feature"])
+
+    def test_time_box_is_one_working_day(self):
+        s = load_spiral()
+        self.assertEqual(s.PROTOTYPE_TIME_BOX_DAYS, 1)
+        fri = s.parse_when("2026-12-18 15:00")
+        self.assertEqual(s.add_working_days(fri, 1), s.parse_when("2026-12-21 15:00"))
+        self.assertEqual(s.add_working_days(s.parse_when("2026-12-21 09:30"), 1), s.parse_when("2026-12-22 09:30"))
+
+    def test_tryout_needs_location_data_guards_and_time(self):
+        f, _ = self.proto(ready=False)
+        r = run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False)
+        for need in ("Sandbox or preview location", "Data used", "Runs only in", "Fake or copied data only", "Request"):
+            self.assertIn(need, r.stdout)
+        self.assertIn("- Stage: prototype", f.read_text())
+        f, _ = self.proto("real-tags")
+        setline(f, "Data used", "copied from the production orders table")
+        self.assertIn("production", run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False).stdout)
+        setline(f, "Data used", "real customer orders")
+        self.assertIn("Data used", run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False).stdout)
+        setline(f, "Data used", "fake, made-up orders")
+        setline(f, "Sandbox or preview location", "deployed to production")
+        self.assertIn("never", run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False).stdout)
+        setline(f, "Sandbox or preview location", "main")
+        self.assertIn("default branch", run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False).stdout)
+        setline(f, "Sandbox or preview location", "spike/CP-P-002-real-tags")
+        fill(f, "- [x] Touches no security setting", "- [ ] Touches no security setting")
+        self.assertIn("entry check", run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False).stdout)
+        fill(f, "- [ ] Touches no security setting", "- [x] Touches no security setting")
+        self.end(f, "2026-01-02 10:00")
+        r = run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False)
+        self.assertIn("time box ran out", r.stdout)
+        self.assertIn("- Stage: prototype", f.read_text())
+        self.end(f, "2999-01-01 10:00")
+        self.assertIn("prototype -> tryout", run(self.ws, "advance", "customer-portal", "CP-P-002").stdout)
+
+    def test_guard_words_in_its_own_name_or_a_denial_pass(self):
+        f, _ = self.proto("live-release-notes")
+        setline(f, "Sandbox or preview location", "spike/CP-P-001-live-release-notes on the preview site")
+        setline(f, "Data used", "fake, no real customer data")
+        self.assertIn("prototype -> tryout", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        f, _ = self.proto("other-notes")
+        setline(f, "Data used", "copied real customer records")
+        self.assertIn("real customer data", run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False).stdout)
+
+    def test_check_and_inbox_flag_a_run_out_time_box(self):
+        f, _ = self.proto()
+        run(self.ws, "check")
+        self.end(f, "2026-01-02 10:00")
+        self.assertIn("CP-P-001", run(self.ws, "check", ok=False).stdout)
+        self.assertIn("past its time box", run(self.ws, "check", ok=False).stdout)
+        self.assertIn("time box ran out", run(self.ws, "inbox").stdout)
+        run(self.ws, "board")
+        self.assertIn("| CP-P-001 | prototype | prototype, time box ran out |", (self.p / "backlog.md").read_text())
+        r = run(self.ws, "extend", "customer-portal", "CP-P-001", "Lan", ok=False)
+        self.assertIn("product owner", r.stdout)
+        self.assertIn("extend", run(self.ws, "extend", "customer-portal", "CP-P-001", "Khanh").stdout)
+        t = f.read_text()
+        self.assertIn("- Extension granted by (the owner, once): Khanh", t)
+        s = load_spiral()
+        new_end = s.parse_when(re.search(r"^- Extension new end: (.+)$", t, re.M).group(1))
+        self.assertGreater(new_end, s.now())
+        run(self.ws, "check")
+        self.assertNotIn("time box ran out", run(self.ws, "inbox").stdout)
+        self.assertIn("already", run(self.ws, "extend", "customer-portal", "CP-P-001", "Khanh", ok=False).stdout)
+        self.assertIn("prototype -> tryout", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+
+    def test_keep_by_owner_opens_an_intake(self):
+        f, _ = self.proto()
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.assertIn("try the prototype", run(self.ws, "inbox").stdout)
+        r = run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False)
+        self.assertIn("keep, change or drop", r.stdout)
+        self.decide(f, "keep", by="Lan")
+        r = run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False)
+        self.assertIn("product owner", r.stdout)
+        self.assertIn("Khanh", r.stdout)
+        self.assertFalse(list((self.p / "intake").glob("*.md")))
+        f.write_text(f.read_text().replace("(only the product owner can keep): Lan", "(only the product owner can keep): Khanh"))
+        r = run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.assertIn("tryout -> accepted", r.stdout)
+        self.assertIn("CP-IN-001", r.stdout)
+        intake = first(self.p / "intake")
+        it = intake.read_text()
+        self.assertIn("-CP-IN-001-quick-tags.md", intake.name)
+        self.assertIn("- From prototype (its ID, when the request started as one): CP-P-001", it)
+        self.assertIn("- Original request (copied word for word): Let users tag orders / customers in bulk.", it)
+        self.assertIn("- From (who asked, where): Lan, support chat", it)
+        self.assertIn("- Intake opened on keep: CP-IN-001", f.read_text())
+        self.assertIn("| keep | Khanh |", f.read_text())
+        run(self.ws, "check")
+        run(self.ws, "board")
+        self.assertNotIn("CP-P-001", (self.p / "backlog.md").read_text())
+        self.assertIn("CP-IN-001", (self.p / "backlog.md").read_text())
+
+    def test_change_goes_back_to_prototype_with_the_same_time_box(self):
+        f, _ = self.proto()
+        end = re.search(r"^- Time box end: (.+)$", f.read_text(), re.M).group(1)
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.decide(f, "change", by="Lan", notes="Put the bulk bar under the filter.")
+        self.assertIn("tryout -> prototype", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        t = f.read_text()
+        self.assertIn("- Stage: prototype", t)
+        self.assertIn(f"- Time box end: {end}", t)
+        self.assertRegex(t, r"(?m)^- Decision \(keep, change or drop\):\s*$")
+        self.assertIn("| change | Lan | Put the bulk bar under the filter. |", t)
+        self.assertFalse(list((self.p / "intake").glob("*.md")))
+        self.assertIn("prototype -> tryout", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        setline(f, "Tryout notes", "(second try) bar sits under the filter / works")
+        self.decide(f, "keep")
+        self.assertIn("tryout -> accepted", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        self.assertIn("| keep | Khanh | (second try) bar sits under the filter / works |", f.read_text())
+
+    def test_drop_needs_a_reason(self):
+        f, _ = self.proto()
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.decide(f, "drop", by="Lan")
+        self.assertIn("Drop reason", run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False).stdout)
+        fill(f, "- Drop reason (one line):", "- Drop reason (one line): (asked) nobody tags in bulk / not worth it")
+        self.assertIn("tryout -> dropped", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        self.assertFalse(list((self.p / "intake").glob("*.md")))
+        self.assertIn("already dropped", run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False).stdout)
+        run(self.ws, "board")
+        self.assertNotIn("CP-P-001", (self.p / "backlog.md").read_text())
+
+    def test_owner_drops_a_run_out_prototype(self):
+        f, _ = self.proto()
+        self.end(f, "2026-01-02 10:00")
+        self.decide(f, "drop", reason="no time left for it this month")
+        self.assertIn("prototype -> dropped", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        run(self.ws, "check")
+
+    def test_nothing_moves_a_prototype_into_a_lane(self):
+        f, _ = self.proto()
+        self.assertIn("Intake comes first", run(self.ws, "new-simple", "customer-portal", "quick-tags", ok=False).stdout)
+        self.assertIn("prove is for simple lane items", run(self.ws, "prove", "customer-portal", "CP-P-001", ok=False).stdout)
+        self.assertIn("escalate is for simple lane items", run(self.ws, "escalate", "customer-portal", "CP-P-001", ok=False).stdout)
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.decide(f, "keep")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        r = run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False)
+        self.assertIn("already accepted", r.stdout)
+        self.assertIn("CP-IN-001", r.stdout)
+        self.assertIn("- Stage: accepted", f.read_text())
+        self.assertIn("routed to the simple lane", run(self.ws, "new-simple", "customer-portal", "quick-tags", ok=False).stdout)
+        self.assertFalse(list((self.p / "simple").glob("*.md")))
+        for stage in ("build", "ship", "release", "intake"):
+            f.write_text(re.sub(r"^- Stage: \w+", f"- Stage: {stage}", f.read_text(), count=1, flags=re.M))
+            self.assertIn("'- Stage:' must be one of prototype, tryout, accepted, dropped", run(self.ws, "check", ok=False).stdout)
+            self.assertNotIn(" -> ", run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False).stdout)
+
+    def test_kept_prototype_meets_the_fast_lane_and_build_gates(self):
+        f, _ = self.proto("quick-tags")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.decide(f, "keep")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        run(self.ws, "new-fast-lane", "customer-portal", "quick-tags")
+        fast = first(self.p / "fast-lane")
+        fill(fast, "- [ ] Estimate is 3 points or less", "- [x] Estimate is 3 points or less")
+        self.assertIn("Type", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+        fill(fast, "- Type: bug fix / clarify requirement / small task / wording", "- Type: small task")
+        self.assertIn("small task: tick", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+        run(self.ws, "new-cycle", "customer-portal", "quick-tags")
+        d = first(self.p / "cycles")
+        fill(d / "cycle.md", "- Stage: plan", "- Stage: build")
+        sep = "|----|-------|-----------------------------------|-------|------|------|----------------------|"
+        fill(d / "test-plan.md", sep, sep + "\n| CP-1 | unit | a | b | c | d | prototype code, not run |")
+        self.assertIn("not green: CP-1", run(self.ws, "advance", "customer-portal", "CP-C001", ok=False).stdout)
+
+    def test_accepted_feature_follows_the_simple_lane_gates(self):
+        f, _ = self.proto("bulk-tags")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.decide(f, "keep")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        intake = first(self.p / "intake")
+        self.assertIn("routed to the simple lane", run(self.ws, "new-simple", "customer-portal", "bulk-tags", ok=False).stdout)
+        fill(intake, "Points (higher):", "Points (higher): 5")
+        fill(intake, "- Lane (fast lane, simple, full cycle or split):", "- Lane (fast lane, simple, full cycle or split): simple")
+        fill(intake, "- Final score:", "- Final score: 2")
+        for line in LANE:
+            fill(intake, f"- [ ] {line}", f"- [x] {line}")
+        fill(intake, "- Ticked by (a person):", "- Ticked by (a person): Khanh")
+        fill(intake, "- [ ] Owner confirmed the route", "- [x] Owner confirmed the route")
+        run(self.ws, "new-simple", "customer-portal", "bulk-tags")
+        item = first(self.p / "simple")
+        self.assertIn("- From intake: CP-IN-001", item.read_text())
+        self.assertIn("- Stage: intake", item.read_text())
+
+    def test_check_flags_a_prototype_branch_merged_to_the_default_branch(self):
+        self.proto()
+        repo = self.tmp / "repos" / "customer-portal"
+        repo.mkdir(parents=True)
+        git_in(repo, "init", "-q", "-b", "main")
+        git_in(repo, "commit", "-q", "--allow-empty", "-m", "first")
+        git_in(repo, "branch", "spike/CP-P-001-quick-tags")
+        run(self.ws, "check")
+        git_in(repo, "checkout", "-q", "spike/CP-P-001-quick-tags")
+        git_in(repo, "commit", "-q", "--allow-empty", "-m", "prototype")
+        git_in(repo, "checkout", "-q", "main")
+        run(self.ws, "check")
+        git_in(repo, "merge", "-q", "--no-ff", "-m", "Merge branch spike/CP-P-001-quick-tags", "spike/CP-P-001-quick-tags")
+        r = run(self.ws, "check", ok=False)
+        self.assertIn("CP-P-001", r.stdout)
+        self.assertIn("merged to main", r.stdout)
+
+    def test_check_flags_a_squash_merge_named_for_the_prototype(self):
+        self.proto()
+        repo = self.tmp / "repos" / "customer-portal"
+        repo.mkdir(parents=True)
+        git_in(repo, "init", "-q", "-b", "main")
+        git_in(repo, "commit", "-q", "--allow-empty", "-m", "feat: CP-012 quick tags, reusing code from CP-P-001")
+        git_in(repo, "commit", "-q", "--allow-empty", "-m", "feat: CP-P-0010 something else")
+        run(self.ws, "check")
+        git_in(repo, "commit", "-q", "--allow-empty", "-m", "spike: CP-P-001 quick tags (#12)")
+        self.assertIn("merged to main", run(self.ws, "check", ok=False).stdout)
+
+    def test_board_and_inbox_list_prototypes(self):
+        f, _ = self.proto()
+        run(self.ws, "board")
+        self.assertIn("| CP-P-001 | prototype | prototype |", (self.p / "backlog.md").read_text())
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        run(self.ws, "board")
+        self.assertIn("| CP-P-001 | prototype | tryout |", (self.p / "backlog.md").read_text())
+        self.assertIn("| 1 |", (self.ws / "portfolio.md").read_text())
+
+
+class PrototypeLinear(PrototypeHelpers, Base):
+    def test_prototype_issue_in_backlog_then_unstarted_on_keep(self):
+        s = load_spiral()
+        self.assertEqual(s.STAGE_TO_STATE["prototype"], "backlog")
+        self.assertEqual(s.STAGE_TO_STATE["tryout"], "backlog")
+        self.assertEqual(s.STAGE_TO_STATE["accepted"], "unstarted")
+        srv = HTTPServer(("127.0.0.1", 0), FakeLinear)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            env = {"LINEAR_API_KEY": "test", "SPIRAL_LINEAR_TEST_URL": f"http://127.0.0.1:{srv.server_port}/"}
+            fill(self.p / "overview.md", "- Linear team key (for example ENG):", "- Linear team key (for example ENG): ENG")
+            f, _ = self.proto()
+            self.assertIn("would create  CP-P-001", run(self.ws, "linear", "sync", env=env).stdout)
+            run(self.ws, "linear", "sync", "--apply", env=env)
+            self.assertEqual(FakeLinear.created[-1]["stateId"], "s1")
+            self.assertIn("CP-P-001", FakeLinear.created[-1]["title"])
+            run(self.ws, "advance", "customer-portal", "CP-P-001", env=env)
+            self.decide(f, "keep")
+            run(self.ws, "advance", "customer-portal", "CP-P-001", env=env)
+            FakeLinear.updated.clear()
+            out = run(self.ws, "linear", "sync", "--apply", env=env).stdout
+            self.assertIn("CP-P-001 = ENG-", out)
+            self.assertIn("(unstarted)", out)
+            self.assertIn("s3", FakeLinear.updated)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 class FakeLinear(BaseHTTPRequestHandler):
     created = []
+    updated = []
 
     def log_message(self, *a):
         pass
@@ -728,6 +1076,8 @@ class FakeLinear(BaseHTTPRequestHandler):
         elif "issue(id" in q:
             data = {"issue": {"comments": {"nodes": [{"body": "Can we include refunds too?", "createdAt": "2026-12-17T01:00:00Z", "user": {"name": "Lan"}, "botActor": None}]}}}
         else:
+            if "issueUpdate" in q:
+                FakeLinear.updated.append(body["variables"]["s"])
             data = {"issueUpdate": {"success": True}, "commentCreate": {"success": True}}
         out = json.dumps({"data": data}).encode()
         self.send_response(200)

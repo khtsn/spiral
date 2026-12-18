@@ -2,11 +2,12 @@
 
 - Process version (from CHANGELOG.md):
 - Linear:
-Every request starts here, before it reaches a backlog. The agent restates it, asks questions until it is clear, then routes and delegates it. A person confirms the route before work starts.
+Every request starts here, before it reaches a backlog. A new feature request that passed the prototype entry check comes here when the product owner keeps its prototype, with the From prototype line filled (`process/0-prototype.md`). The agent restates it, asks questions until it is clear, then routes and delegates it. A person confirms the route before work starts.
 
 - Date received:
 - From (who asked, where):
 - Original request (copied word for word):
+- From prototype (its ID, when the request started as one):
 
 ## 1. Restate and sharpen
 Make the request deeper, not bigger (`rules/sharpen.md`).

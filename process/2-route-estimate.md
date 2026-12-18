@@ -18,6 +18,7 @@ Every item gets a points estimate before work starts, on the scale 1, 2, 3, 5, 8
 - 13: needs a full cycle.
 - 21: too big or too unclear. Split it, or run a risk spike first.
 - Estimate together where possible (each person picks a number, then talk through the gaps).
+- When the intake came from a kept prototype (`process/0-prototype.md`), estimate from what the prototype showed: the parts it needed and the unknowns the tryout found. Its points still count the real build, tests first, not the prototype.
 - Record actual points after, and compare in the review to improve future estimates.
 
 ## Lanes
@@ -29,4 +30,4 @@ Three lanes. Pick the first that fits:
 | Simple lane (the default for features of 5 to 8 points) | Features only: 5 to 8 points, and a person ticks every line of the intake's simple lane check (`templates/intake.md`, section 3a): easy to undo behind a flag or a revert, no money, personal data or security settings, no large user reach, inside one area of the product, a new feature or a change to one, not a bug fix | `process/simple-lane.md` |
 | Full cycle | Everything else: over 8 points, any lane check line unticked, or a 5 to 8 point bug fix | `process/3-delegate.md` onwards |
 
-21 points is split first. If fast lane or simple lane work turns up anything bigger, stop and move it up: a fast lane item opens a cycle, a simple lane item runs `escalate`. A bug in agent output also adds its failing input to the eval set.
+A kept prototype routes here like any other request; nothing in the lanes is loosened for it. 21 points is split first. If fast lane or simple lane work turns up anything bigger, stop and move it up: a fast lane item opens a cycle, a simple lane item runs `escalate`. A bug in agent output also adds its failing input to the eval set.

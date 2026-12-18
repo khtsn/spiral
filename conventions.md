@@ -9,6 +9,7 @@ These keep the workspace readable across many products and many years. Where a c
 ## IDs
 | Thing | Format | Example |
 |-------|--------|---------|
+| Prototype | `<CODE>-P-<number>` | `CP-P-004` |
 | Request (intake) | `<CODE>-IN-<number>` | `CP-IN-042` |
 | Backlog item | `<CODE>-<number>` | `CP-118` |
 | Cycle | `<CODE>-C<number>` | `CP-C017` |
@@ -20,6 +21,7 @@ These keep the workspace readable across many products and many years. Where a c
 Numbers only go up and are never reused. Use the item ID in branch names, commit messages and PR titles so code links back to the process.
 
 ## File and folder names
+- Prototype: `products/<slug>/prototypes/<YYYY-MM-DD>-<ID>-<short-name>.md`
 - Intake: `products/<slug>/intake/<YYYY-MM-DD>-<ID>-<short-name>.md`
 - Cycle: `products/<slug>/cycles/<YYYY-MM-DD>-<cycle ID>-<short-name>/` (the whole `templates/cycle/` folder)
 - Fast lane: `products/<slug>/fast-lane/<YYYY-MM-DD>-<ID>-<short-name>.md`
@@ -30,10 +32,11 @@ Numbers only go up and are never reused. Use the item ID in branch names, commit
 
 ## Code checkout
 - Branch: `<kind>/<ID>-<short-name>`, made by `tools/spiral.py checkout`, for example `fix/CP-118-refund-limit`.
+- A prototype's preview branch is `spike/<ID>-<short-name>`, for example `spike/CP-P-004-help-panel`. It is never merged (`process/0-prototype.md`).
 - Worktree and scratch paths follow the ID, so one task's code and files are easy to find and remove together (`AGENTS.md`).
 
 ## Linear
-- Each product's overview names its Linear team key and project. One Linear issue per intake, cycle, simple lane item, fast lane item and incident, titled with the item ID.
+- Each product's overview names its Linear team key and project. One Linear issue per prototype, intake, cycle, simple lane item, fast lane item and incident, titled with the item ID.
 - The item file holds `- Linear: <issue ID> <url> id=<uuid>`, written only by `linear sync`. The file is the record; Linear is the team's view.
 
 ## Ownership

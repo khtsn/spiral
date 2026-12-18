@@ -2,7 +2,7 @@
 
 Each part of the work goes to an agent role or a person, recorded in the intake file's delegation table. A person confirms the route before work starts.
 
-Every delegated part names the agent (Codex or Claude), the model, the effort level and fast mode, from the role's class below. Simple lane items skip this step: the build uses the default for its class, and one effort log per item counts against the simple lane budget (`process/simple-lane.md`). The classes are the owner's choice (`shared/decision-log.md`, processes 3.5.0 and 4.2.0), not a bake-off result. Settings are pinned for the cycle. When an agent fails twice, step up as section 5 says, then send the item back to intake.
+Every delegated part names the agent (Codex or Claude), the model, the effort level and fast mode, from the role's class below. Prototypes (`process/0-prototype.md`) skip this step: the prototype role's class builds them. Simple lane items skip it too: the build uses the default for its class, and one effort log per item counts against the simple lane budget (`process/simple-lane.md`). The classes are the owner's choice (`shared/decision-log.md`, processes 3.5.0 and 4.2.0), not a bake-off result. Settings are pinned for the cycle. When an agent fails twice, step up as section 5 says, then send the item back to intake.
 
 ## Choosing the agent, model and effort
 
