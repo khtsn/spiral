@@ -185,6 +185,42 @@ class Workspace(Base):
         fill(d / "eval-report.md", "- Signed off by (a person):", "- Signed off by (a person): Khanh")
         self.assertIn("gate -> release", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
 
+    def release_cycle(self, outcome):
+        run(self.ws, "new-cycle", "customer-portal", "export-csv")
+        d = first(self.p / "cycles")
+        fill(d / "cycle.md", "- Stage: plan", "- Stage: release")
+        fill(d / "release.md", "- Released to everyone / rolled back (incident ID):", f"- Released to everyone / rolled back (incident ID): {outcome}")
+        return d / "release.md"
+
+    def test_release_gate_needs_rollback_flag_and_final_go(self):
+        rel = self.release_cycle("yes")
+        r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
+        self.assertIn("stays at release", r.stdout)
+        self.assertIn("Rollback tried", r.stdout)
+        self.assertIn("Flag or rollout method", r.stdout)
+        self.assertIn("4 Everyone", r.stdout)
+        fill(rel, "- Flag or rollout method:", "- Flag or rollout method: none")
+        fill(rel, "- Rollback tried outside production (date, result):", "- Rollback tried outside production (date, result): no")
+        fill(rel, "| 4 Everyone | | |", "| 4 Everyone | 2026-12-20 | Khanh |")
+        r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
+        self.assertIn("Rollback tried", r.stdout)
+        self.assertNotIn("Flag or rollout method", r.stdout)
+        self.assertNotIn("4 Everyone", r.stdout)
+        fill(rel, "(date, result): no", "(date, result): 2026-12-19, flag off / on in staging, old export came back")
+        self.assertIn("release -> review", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
+
+    def test_release_gate_rolled_back_needs_go_on_stage_reached(self):
+        rel = self.release_cycle("Rolled-back (CP-INC-001)")
+        fill(rel, "- Flag or rollout method:", "- Flag or rollout method: flag export_csv")
+        fill(rel, "- Rollback tried outside production (date, result):", "- Rollback tried outside production (date, result): 2026-12-19, ok")
+        fill(rel, "| 1 Team | | |", "| 1 Team | 2026-12-19 | Khanh |")
+        fill(rel, "| 2 Small | |", "| 2 Small | 2026-12-20 |")
+        r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
+        self.assertIn("2 Small", r.stdout)
+        self.assertNotIn("4 Everyone", r.stdout)
+        fill(rel, "| 2 Small | 2026-12-20 | |", "| 2 Small | 2026-12-20 | Khanh |")
+        self.assertIn("release -> review", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
+
     def test_board_builds_tables(self):
         run(self.ws, "new-cycle", "customer-portal", "export-csv")
         run(self.ws, "new-incident", "customer-portal", "login-loop")
