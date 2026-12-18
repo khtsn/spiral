@@ -4,6 +4,12 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 4.2.0 (2026-12-18)
+- The owner answered the seven questions left open by 3.5.0 (`process/3-delegate.md`). Fact-check: Codex on `gpt-6.3-astra` with live web search, effort high (`rules/research.md`, `templates/repo/research-setup.md`). Evals keep the other-vendor rule: when Claude built the work, Codex on `gpt-6.3-astra` runs and judges the eval; when Codex built it, Claude on the code, prose and judgment class does (`templates/intake.md`).
+- Trivial mechanical edits use both runners: one makes the edit, the other checks it. Codex runs at effort high in every class. The coordinating agent, on the code, prose and judgment class, combines the panel's three reports into one verdict; there is no fourth runner.
+- Design-system work (`process/design-system-generation.md`): drafting moves to the code, prose and judgment class, and the review and design panel reviews the draft in step 7 before the owner does.
+- Headless Claude Code runs have no fast mode flag: a class that calls for fast runs at effort high without fast. Interactive sessions use `/fast`. The headless research command in `templates/repo/research-setup.md` now runs at `--effort high`.
+
 ## 4.1.0 (2026-12-18)
 - MINOR: the simple lane is for features only. A 5 to 8 point bug fix takes a full cycle, even when it passes every other line of the lane check. The lane check has a new line, "A new feature or a change to one, not a bug fix", in `templates/intake.md` (section 3a) and `templates/simple.md`, and `new-simple`, `advance` and `check` refuse or flag an item without it ticked. Before, the lane check was in the templates and in `SIMPLE_CHECK` in `tools/spiral.py`, so a template line alone was not enforced; the new line is in both.
 - Step 2 routing (`process/2-route-estimate.md`), `process/simple-lane.md` and the intake's lane notes say so. A new test covers `new-simple` refusing an intake with only that line unticked.
