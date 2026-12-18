@@ -948,6 +948,24 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
             self.assertIn("'- Stage:' must be one of prototype, tryout, accepted, dropped", run(self.ws, "check", ok=False).stdout)
             self.assertNotIn(" -> ", run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False).stdout)
 
+    def test_kept_prototype_meets_the_fast_lane_and_build_gates(self):
+        f, _ = self.proto("quick-tags")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.decide(f, "keep")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        run(self.ws, "new-fast-lane", "customer-portal", "quick-tags")
+        fast = first(self.p / "fast-lane")
+        fill(fast, "- [ ] Estimate is 3 points or less", "- [x] Estimate is 3 points or less")
+        self.assertIn("Type", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+        fill(fast, "- Type: bug fix / clarify requirement / small task / wording", "- Type: small task")
+        self.assertIn("small task: tick", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+        run(self.ws, "new-cycle", "customer-portal", "quick-tags")
+        d = first(self.p / "cycles")
+        fill(d / "cycle.md", "- Stage: plan", "- Stage: build")
+        sep = "|----|-------|-----------------------------------|-------|------|------|----------------------|"
+        fill(d / "test-plan.md", sep, sep + "\n| CP-1 | unit | a | b | c | d | prototype code, not run |")
+        self.assertIn("not green: CP-1", run(self.ws, "advance", "customer-portal", "CP-C001", ok=False).stdout)
+
     def test_accepted_feature_follows_the_simple_lane_gates(self):
         f, _ = self.proto("bulk-tags")
         run(self.ws, "advance", "customer-portal", "CP-P-001")
