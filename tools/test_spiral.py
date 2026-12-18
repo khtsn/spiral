@@ -152,6 +152,22 @@ class Workspace(Base):
         fill(d / "test-plan.md", sep, sep + "\n| CP-1 | acceptance | export | a cycle | export | a file | green |")
         self.assertIn("build -> verify", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
 
+    def test_build_gate_passes_only_green_statuses(self):
+        run(self.ws, "new-cycle", "customer-portal", "export-csv")
+        d = first(self.p / "cycles")
+        fill(d / "cycle.md", "- Stage: plan", "- Stage: build")
+        sep = "|----|-------|-----------------------------------|-------|------|------|----------------------|"
+        fill(d / "test-plan.md", sep, sep + "\n| CP-1 | unit | a | b | c | d | green, restored |\n| CP-2 | unit | a | b | c | d | not run |"
+                                            "\n| CP-3 | unit | a | b | c | d | |\n| CP-4 | unit | a | b | c | d | covered by CP-1, green |")
+        r = run(self.ws, "advance", "customer-portal", "CP-C001", ok=False)
+        self.assertIn("not green: CP-2 (not run), CP-3 (empty), CP-4 (covered by CP-1, green)", r.stdout)
+        self.assertNotIn("CP-1 (", r.stdout)
+        self.assertNotIn("still red", r.stdout)
+        fill(d / "test-plan.md", "| not run |", "| green |")
+        fill(d / "test-plan.md", "| d | |", "| d | Green |")
+        fill(d / "test-plan.md", "| covered by CP-1, green |", "| green |")
+        self.assertIn("build -> verify", run(self.ws, "advance", "customer-portal", "CP-C001").stdout)
+
     def test_board_shows_first_risk(self):
         sep = "|----|------|------------------|--------------|-------|-------|------------|--------|--------------|--------------|"
         fill(self.p / "risk-register.md", sep, sep + "\n| R1 | data loss | 3 | 5 | 15 | Khanh | backups | open | C001 | |")
