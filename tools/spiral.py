@@ -623,7 +623,21 @@ def cycle_gate(d, current):
         rel = d / "release.md"
         if not rel.exists():
             return []
-        return [] if field(rel.read_text(encoding="utf-8"), "Released to everyone") else ["release.md: Outcome (released to everyone, or rolled back with incident ID) is empty"]
+        rt = rel.read_text(encoding="utf-8")
+        outcome = field(rt, "Released to everyone")
+        bad = [] if outcome else ["release.md: Outcome (released to everyone, or rolled back with incident ID) is empty"]
+        if first_word(raw(rt, "Rollback tried")) in ("", "no", "not", "none", "n/a"):
+            bad.append("release.md: 'Rollback tried outside production' needs the date and result of the rollback tried once")
+        if not raw(rt, "Flag or rollout method"):
+            bad.append("release.md: 'Flag or rollout method' is empty (write none if the release has no flag)")
+        rows = table_rows(rt, "| Stage | Date")
+        if first_word(outcome) == "rolled":
+            rows = [r for r in rows if len(r) > 2 and r[1]]
+        if not rows:
+            bad.append("release.md: fill the date and who said go on the last stage the release reached")
+        elif len(rows[-1]) < 3 or not rows[-1][2]:
+            bad.append(f"release.md: name who said go on the final stage row ({rows[-1][0]})")
+        return bad
     if current == "review":
         bad = []
         if first_word(field(c, "Gate decision")) not in ("go", "change", "stop"):

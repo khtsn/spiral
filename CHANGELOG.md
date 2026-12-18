@@ -4,6 +4,11 @@ The process has a version. Each cycle file records the version it ran under, so 
 
 Versioning: MAJOR when a step or gate is added, removed or reordered; MINOR when a rule or template changes; PATCH for wording. Each change needs the owner's approval and a line in `shared/decision-log.md`. Before a MAJOR change, copy the current `process/`, `rules/` and `templates/` into `archive/process-v<old>/`.
 
+## 4.2.5 (2026-12-18)
+- PATCH: tool fix. `advance` from release to review checks three more lines of `release.md`, besides the Outcome line: "Rollback tried outside production (date, result)" is filled and does not start with no, not, none or n/a; "Flag or rollout method" is filled (a release with no flag writes `none`); and the final stage row names who said go. Before, it checked only the Outcome line, so a release with no rollback tried, no flag and no stage go reached the review (pilot benchmark, finding 5b).
+- The final stage row is the last row of the Stages table (`4 Everyone` in the template). For a release rolled back with an incident, it is the last row with a date, the stage the release reached. "Rollback tried" is a line to fill in `templates/cycle/release.md`, not a box, so the gate reads it as filled; the template is unchanged.
+- Two new tests in `tools/test_spiral.py` cover a full release and a rolled-back one. No routing change, so the process evals were not rerun.
+
 ## 4.2.4 (2026-12-18)
 - PATCH: tool fix. `advance` at build passes a test plan only when every test case's status starts with the word `green` (any case). Before, it refused any status containing the letters "red" anywhere, so `green, restored` was refused, and it passed `not run` and an empty status (pilot benchmark, findings 2a and 2b). A status starting with `red` is still reported as "still red"; any other status, or an empty one, is reported as "status is not green" with the status quoted. Rows with every cell empty are skipped. A status such as `covered by T2, green` is refused: write `green` first and the note after it.
 - A new test in `tools/test_spiral.py` covers `green, restored`, `not run`, an empty status and `covered by ..., green`. No routing change, so the process evals were not rerun.
