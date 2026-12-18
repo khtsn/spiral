@@ -750,7 +750,7 @@ class PrototypeHelpers:
             setline(f, "Data used", "fake, 20 made-up orders from a fixture")
         return f, r
 
-    def decide(self, f, decision, by="Khanh", notes="Tagging felt quick; the bulk bar hid the filter.", reason=""):
+    def decide(self, f, decision, by="Khanh", notes="Tagging felt quick / the bulk bar hid the filter.", reason=""):
         t = f.read_text()
         t = t.replace("- Tried by:", f"- Tried by: {by}", 1) if "- Tried by: " not in t else t
         t = t.replace("- Tryout notes:", f"- Tryout notes: {notes}", 1) if "- Tryout notes: " not in t else t
@@ -833,6 +833,15 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         self.end(f, "2999-01-01 10:00")
         self.assertIn("prototype -> tryout", run(self.ws, "advance", "customer-portal", "CP-P-002").stdout)
 
+    def test_guard_words_in_its_own_name_or_a_denial_pass(self):
+        f, _ = self.proto("live-release-notes")
+        setline(f, "Sandbox or preview location", "spike/CP-P-001-live-release-notes on the preview site")
+        setline(f, "Data used", "fake, no real customer data")
+        self.assertIn("prototype -> tryout", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
+        f, _ = self.proto("other-notes")
+        setline(f, "Data used", "copied real customer records")
+        self.assertIn("real customer data", run(self.ws, "advance", "customer-portal", "CP-P-002", ok=False).stdout)
+
     def test_check_and_inbox_flag_a_run_out_time_box(self):
         f, _ = self.proto()
         run(self.ws, "check")
@@ -840,6 +849,8 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         self.assertIn("CP-P-001", run(self.ws, "check", ok=False).stdout)
         self.assertIn("past its time box", run(self.ws, "check", ok=False).stdout)
         self.assertIn("time box ran out", run(self.ws, "inbox").stdout)
+        run(self.ws, "board")
+        self.assertIn("| CP-P-001 | prototype | prototype, time box ran out |", (self.p / "backlog.md").read_text())
         r = run(self.ws, "extend", "customer-portal", "CP-P-001", "Lan", ok=False)
         self.assertIn("product owner", r.stdout)
         self.assertIn("extend", run(self.ws, "extend", "customer-portal", "CP-P-001", "Khanh").stdout)
@@ -892,6 +903,9 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         self.assertIn(f"- Time box end: {end}", t)
         self.assertRegex(t, r"(?m)^- Decision \(keep, change or drop\):\s*$")
         self.assertIn("| change | Lan | Put the bulk bar under the filter. |", t)
+        self.decide(f, "keep", notes="(second try) bar sits under the filter / works")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.assertIn("| keep | Khanh | (second try) bar sits under the filter / works |", f.read_text())
         self.assertFalse(list((self.p / "intake").glob("*.md")))
 
     def test_drop_needs_a_reason(self):
@@ -899,7 +913,7 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         run(self.ws, "advance", "customer-portal", "CP-P-001")
         self.decide(f, "drop", by="Lan")
         self.assertIn("Drop reason", run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False).stdout)
-        fill(f, "- Drop reason (one line):", "- Drop reason (one line): nobody tags in bulk")
+        fill(f, "- Drop reason (one line):", "- Drop reason (one line): (asked) nobody tags in bulk / not worth it")
         self.assertIn("tryout -> dropped", run(self.ws, "advance", "customer-portal", "CP-P-001").stdout)
         self.assertFalse(list((self.p / "intake").glob("*.md")))
         self.assertIn("already dropped", run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False).stdout)
@@ -973,7 +987,7 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         repo = self.tmp / "repos" / "customer-portal"
         repo.mkdir(parents=True)
         git_in(repo, "init", "-q", "-b", "main")
-        git_in(repo, "commit", "-q", "--allow-empty", "-m", "CP-012 tags, reusing code from the prototype")
+        git_in(repo, "commit", "-q", "--allow-empty", "-m", "feat: CP-012 quick tags, reusing code from CP-P-001")
         git_in(repo, "commit", "-q", "--allow-empty", "-m", "feat: CP-P-0010 something else")
         run(self.ws, "check")
         git_in(repo, "commit", "-q", "--allow-empty", "-m", "spike: CP-P-001 quick tags (#12)")
