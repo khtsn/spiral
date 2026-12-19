@@ -22,7 +22,7 @@ Commands:
   board                                   rebuild the portfolio status table and each backlog's open items from the files
   inbox                                   everything waiting on a person, riskiest first; unanswered Linear comments for agents
   process-eval list | score <answers.json> sample requests with known right routes, to test the process itself
-  linear check | sync [slug] [--apply] | pull [slug] | reply <slug> <ID> <text>
+  linear check | sync [slug] [--only=ID,ID] [--apply] | pull [slug] | reply <slug> <ID> <text>
                                           Linear: reachability per product, one issue per item, comments in and replies out
   cleanup [--apply]                       list (or with --apply remove) merged worktrees and their scratch folders
 
@@ -1373,10 +1373,17 @@ def linear_line(text):
     return m.groups() if m else None
 
 
-def linear_sync(slug=None, flag=None):
-    if slug == "--apply":
-        slug, flag = None, "--apply"
-    apply = flag == "--apply"
+def linear_sync(*args):
+    """Create or update one Linear issue per item. --only=ID,ID limits it to the items the owner names."""
+    flags = [a for a in args if a.startswith("--")]
+    rest = [a for a in args if not a.startswith("--")]
+    unknown = [f for f in flags if f != "--apply" and not f.startswith("--only=")]
+    if unknown or len(rest) > 1:
+        fail("Usage: linear sync [slug] [--only=ID,ID] [--apply]")
+    slug = rest[0] if rest else None
+    apply = "--apply" in flags
+    only = {x.strip() for f in flags if f.startswith("--only=") for x in f[len("--only="):].split(",") if x.strip()}
+    seen = set()
     teams, projects = linear_lookup()
     prods = [ROOT / "products" / slug] if slug else sorted(x for x in (ROOT / "products").iterdir() if (x / "overview.md").exists())
     for p in prods:
@@ -1389,6 +1396,9 @@ def linear_sync(slug=None, flag=None):
             continue
         states = linear_query("query($t: ID!) { workflowStates(filter: {team: {id: {eq: $t}}}) { nodes { id name type position } } }", {"t": team["id"]})["workflowStates"]["nodes"]
         for kind, i, path, s in items(p):
+            if only and i not in only:
+                continue
+            seen.add(i)
             main = path / "cycle.md" if kind == "cycle" else path
             t = main.read_text(encoding="utf-8")
             want = STAGE_TO_STATE.get("intake" if kind == "intake" else s, "started")
@@ -1411,8 +1421,10 @@ def linear_sync(slug=None, flag=None):
                 if apply and state:
                     linear_query("mutation($id: String!, $s: String!) { issueUpdate(id: $id, input: {stateId: $s}) { success } }", {"id": iid, "s": state["id"]})
                 print(f"{'synced' if apply else 'linked'}   {i} = {ident} ({want})")
+    if only - seen:
+        print(f"not found: {', '.join(sorted(only - seen))}")
     if not apply:
-        print("Dry run. Run 'linear sync [slug] --apply' to create and update issues.")
+        print("Dry run. Run 'linear sync [slug] [--only=ID,ID] --apply' to create and update issues.")
 
 
 def linear_pull(slug=None):
@@ -1479,7 +1491,7 @@ def linear(cmd="check", *args):
     try:
         {"check": linear_check, "sync": linear_sync, "pull": linear_pull, "reply": linear_reply}[cmd](*args)
     except KeyError:
-        fail("Usage: linear check | linear sync [slug] [--apply] | linear pull [slug] | linear reply <slug> <ID> <text>")
+        fail("Usage: linear check | linear sync [slug] [--only=ID,ID] [--apply] | linear pull [slug] | linear reply <slug> <ID> <text>")
     except LookupError as e:
         fail(str(e))
 
