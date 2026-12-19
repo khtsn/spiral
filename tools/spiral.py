@@ -22,7 +22,7 @@ Commands:
   board                                   rebuild the portfolio status table and each backlog's open items from the files
   inbox                                   everything waiting on a person, riskiest first; unanswered Linear comments for agents
   process-eval list | score <answers.json> sample requests with known right routes, to test the process itself
-  linear check | sync [slug] [--apply] | pull [slug] | reply <slug> <ID> <text>
+  linear check | sync [slug] [--only=ID,ID] [--apply] | pull [slug] | reply <slug> <ID> <text>
                                           Linear: reachability per product, one issue per item, comments in and replies out
   cleanup [--apply]                       list (or with --apply remove) merged worktrees and their scratch folders
 
@@ -574,6 +574,12 @@ def effort_total(cycle_text):
 def number(text):
     m = re.search(r"\d+", text or "")
     return int(m.group()) if m else 0
+
+
+def cycle_budget(cycle_text, default):
+    """The cycle's own "Effort budget for this cycle" when the line starts with a number, else the product default."""
+    m = re.match(r"\s*(\d+)", field(cycle_text, "Effort budget for this cycle"))
+    return int(m.group(1)) if m else default
 
 
 def items(p):
@@ -1155,6 +1161,8 @@ def product_summary(p, code):
     points += sum(number(field(path.read_text(encoding="utf-8"), "Points")) for i, path, s in simple)
     units = sum(effort_total((path / "cycle.md").read_text(encoding="utf-8")) for i, path, s in active)
     budget = number(field(ov, "Effort budget per cycle"))
+    if active:
+        budget = sum(cycle_budget((path / "cycle.md").read_text(encoding="utf-8"), budget) for i, path, s in active)
     last_gate = ""
     for k, i, path, s in items(p):
         if k == "cycle" and (path / "eval-report.md").exists():
@@ -1233,8 +1241,9 @@ def inbox_entries():
                     ask = (2, "say go for the next release stage")
                 if s == "review" and first_word(field(t, "Gate decision")) not in ("go", "change", "stop"):
                     ask = (3, "make the gate decision (go, change or stop)")
-                if budget and effort_total(t) > budget and not over_budget_yes(t):
-                    out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {budget} units)", main))
+                limit = cycle_budget(t, budget)
+                if limit and effort_total(t) > limit and not over_budget_yes(t):
+                    out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {limit} units)", main))
             if kind == "simple" and s not in ("done", "closed"):
                 if s == "intake" and criteria(t) and not (ticked(t, "Criteria approved") and field(t, "Criteria approved by")):
                     ask = (3, "approve the acceptance criteria")
@@ -1328,7 +1337,7 @@ def linear_target(p):
 
 
 def linear_lookup():
-    d = linear_query("{ teams(first: 250) { nodes { id key name } } projects(first: 250) { nodes { id name url teams { nodes { key } } } } }")
+    d = linear_query("{ teams(first: 250) { nodes { id key name } } projects(first: 250) { nodes { id name url teams(first: 5) { nodes { key } } } } }")
     return {t["key"]: t for t in d["teams"]["nodes"]}, d["projects"]["nodes"]
 
 
@@ -1364,10 +1373,17 @@ def linear_line(text):
     return m.groups() if m else None
 
 
-def linear_sync(slug=None, flag=None):
-    if slug == "--apply":
-        slug, flag = None, "--apply"
-    apply = flag == "--apply"
+def linear_sync(*args):
+    """Create or update one Linear issue per item. --only=ID,ID limits it to the items the owner names."""
+    flags = [a for a in args if a.startswith("--")]
+    rest = [a for a in args if not a.startswith("--")]
+    unknown = [f for f in flags if f != "--apply" and not f.startswith("--only=")]
+    only = {x.strip() for f in flags if f.startswith("--only=") for x in f[len("--only="):].split(",") if x.strip()}
+    if unknown or len(rest) > 1 or (any(f.startswith("--only=") for f in flags) and not only):
+        fail("Usage: linear sync [slug] [--only=ID,ID] [--apply]")
+    slug = rest[0] if rest else None
+    apply = "--apply" in flags
+    seen = set()
     teams, projects = linear_lookup()
     prods = [ROOT / "products" / slug] if slug else sorted(x for x in (ROOT / "products").iterdir() if (x / "overview.md").exists())
     for p in prods:
@@ -1380,6 +1396,9 @@ def linear_sync(slug=None, flag=None):
             continue
         states = linear_query("query($t: ID!) { workflowStates(filter: {team: {id: {eq: $t}}}) { nodes { id name type position } } }", {"t": team["id"]})["workflowStates"]["nodes"]
         for kind, i, path, s in items(p):
+            if only and i not in only:
+                continue
+            seen.add(i)
             main = path / "cycle.md" if kind == "cycle" else path
             t = main.read_text(encoding="utf-8")
             want = STAGE_TO_STATE.get("intake" if kind == "intake" else s, "started")
@@ -1402,8 +1421,10 @@ def linear_sync(slug=None, flag=None):
                 if apply and state:
                     linear_query("mutation($id: String!, $s: String!) { issueUpdate(id: $id, input: {stateId: $s}) { success } }", {"id": iid, "s": state["id"]})
                 print(f"{'synced' if apply else 'linked'}   {i} = {ident} ({want})")
+    if only - seen:
+        print(f"not found: {', '.join(sorted(only - seen))}")
     if not apply:
-        print("Dry run. Run 'linear sync [slug] --apply' to create and update issues.")
+        print("Dry run. Run 'linear sync [slug] [--only=ID,ID] --apply' to create and update issues.")
 
 
 def linear_pull(slug=None):
@@ -1470,7 +1491,7 @@ def linear(cmd="check", *args):
     try:
         {"check": linear_check, "sync": linear_sync, "pull": linear_pull, "reply": linear_reply}[cmd](*args)
     except KeyError:
-        fail("Usage: linear check | linear sync [slug] [--apply] | linear pull [slug] | linear reply <slug> <ID> <text>")
+        fail("Usage: linear check | linear sync [slug] [--only=ID,ID] [--apply] | linear pull [slug] | linear reply <slug> <ID> <text>")
     except LookupError as e:
         fail(str(e))
 
