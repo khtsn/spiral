@@ -576,6 +576,12 @@ def number(text):
     return int(m.group()) if m else 0
 
 
+def cycle_budget(cycle_text, default):
+    """The cycle's own "Effort budget for this cycle" when the line starts with a number, else the product default."""
+    m = re.match(r"\s*(\d+)", field(cycle_text, "Effort budget for this cycle"))
+    return int(m.group(1)) if m else default
+
+
 def items(p):
     """Every tracked item of a product: (kind, id, path, stage-or-status)."""
     out = []
@@ -1155,6 +1161,8 @@ def product_summary(p, code):
     points += sum(number(field(path.read_text(encoding="utf-8"), "Points")) for i, path, s in simple)
     units = sum(effort_total((path / "cycle.md").read_text(encoding="utf-8")) for i, path, s in active)
     budget = number(field(ov, "Effort budget per cycle"))
+    if active:
+        budget = sum(cycle_budget((path / "cycle.md").read_text(encoding="utf-8"), budget) for i, path, s in active)
     last_gate = ""
     for k, i, path, s in items(p):
         if k == "cycle" and (path / "eval-report.md").exists():
@@ -1233,8 +1241,9 @@ def inbox_entries():
                     ask = (2, "say go for the next release stage")
                 if s == "review" and first_word(field(t, "Gate decision")) not in ("go", "change", "stop"):
                     ask = (3, "make the gate decision (go, change or stop)")
-                if budget and effort_total(t) > budget and not over_budget_yes(t):
-                    out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {budget} units)", main))
+                limit = cycle_budget(t, budget)
+                if limit and effort_total(t) > limit and not over_budget_yes(t):
+                    out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {limit} units)", main))
             if kind == "simple" and s not in ("done", "closed"):
                 if s == "intake" and criteria(t) and not (ticked(t, "Criteria approved") and field(t, "Criteria approved by")):
                     ask = (3, "approve the acceptance criteria")
@@ -1328,7 +1337,7 @@ def linear_target(p):
 
 
 def linear_lookup():
-    d = linear_query("{ teams(first: 250) { nodes { id key name } } projects(first: 250) { nodes { id name url teams { nodes { key } } } } }")
+    d = linear_query("{ teams(first: 250) { nodes { id key name } } projects(first: 250) { nodes { id name url teams(first: 5) { nodes { key } } } } }")
     return {t["key"]: t for t in d["teams"]["nodes"]}, d["projects"]["nodes"]
 
 
