@@ -1,0 +1,2 @@
+CDC 16:64:256 KB: master chunks=406123, bytes reusable from other=19.05 / 24.61 GB (77.41%), to transfer=5.56 GB
+CDC 4:16:64 KB: master chunks=1615429, bytes reusable from other=22.18 / 24.61 GB (90.11%), to transfer=2.43 GB

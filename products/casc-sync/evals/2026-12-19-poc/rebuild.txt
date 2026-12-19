@@ -1,0 +1,27 @@
+data.000 IDENTICAL  local=   953.2 MB  fetch(missing blobs)=  70.79 MB  fetch(unindexed)=   0.00 MB
+data.001 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.002 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.003 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.004 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.005 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.006 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.007 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.008 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.009 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.010 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.011 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.012 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.013 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.014 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.015 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.016 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.017 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.018 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.019 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.020 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.021 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.022 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.023 IDENTICAL  local=  1024.0 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+data.024 IDENTICAL  local=   625.6 MB  fetch(missing blobs)=   0.00 MB  fetch(unindexed)=   0.00 MB
+
+25/25 archives rebuilt byte-identical. Of 24.61 GB: 24.54 GB reused from the local install (99.72%), 70.8 MB fetched for missing blobs, 0.0 MB for unindexed bytes, 5521.1 KB of blob headers in the manifest.

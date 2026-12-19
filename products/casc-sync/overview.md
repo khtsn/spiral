@@ -1,0 +1,22 @@
+# casc-sync: overview
+
+- Code: CASC
+- Slug: casc-sync
+- Owner: khtsn
+- Goal (one sentence): Sample MVP: keep Blizzard game installs (CASC storage, first StarCraft II) on several machines in step with one golden machine through Syncthing, moving only the data a machine lacks.
+- Users: The owner's team, on the machines that hold the game (how many, and LAN or internet, is asked in CASC-IN-001).
+- Default agent per role (Codex or Claude, model, effort), from the latest bake-off:
+- What agents may do alone: read the game folders and the Syncthing settings; write scripts and results in scratch and in this product folder (proposed, not yet confirmed by khtsn).
+- What needs a person's sign-off: anything that writes into a game folder, changes Syncthing settings, or runs on another machine (proposed, not yet confirmed by khtsn).
+- Eval budget: cost per run limit, latency limit
+- Effort budget per cycle (effort units, process/3-delegate.md):
+- Release stages (default all four, process/9-release-watch.md; say which to skip and why):
+- Incident contacts and who to tell users (process/incident.md):
+- Nightly audit: off / on at <time> (process/nightly-audit.md)
+- Has a UI: no
+- Design system: not needed (no UI)
+- Linear team key (for example ENG): ZAC
+- Linear project (empty means the product slug): MVPs
+- Repo URL: none yet. Proof-of-concept scripts and results: products/casc-sync/evals/2026-12-19-poc/
+- Default branch: main
+- Links (designs, dashboards): golden machine folder today: `D:\StarCraft II` (Syncthing folder `sc2`, send only, 2 devices). Handoff note for picking this up later: `products/casc-sync/handoff.md`.
