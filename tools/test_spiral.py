@@ -1163,6 +1163,10 @@ class Linear(Base):
         self.assertIn("- Linear: ENG-", files[1].read_text())
         self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "--onyl=CP-IN-001", env=self.env, ok=False).stdout)
         self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "customer-portal", "extra", env=self.env, ok=False).stdout)
+        made = len(FakeLinear.created)
+        self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "--only=", "--apply", env=self.env, ok=False).stdout)
+        self.assertEqual(len(FakeLinear.created), made)
+        self.assertNotIn("- Linear: ENG-", files[0].read_text())
 
 
 if __name__ == "__main__":
