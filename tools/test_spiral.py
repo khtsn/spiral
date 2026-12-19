@@ -283,6 +283,24 @@ class Workspace(Base):
         f.write_text(json.dumps(good))
         run(self.ws, "process-eval", "score", str(f))
 
+    def test_cycle_budget_overrides_product_default(self):
+        fill(self.p / "overview.md", "- Effort budget per cycle (effort units, process/3-delegate.md):", "- Effort budget per cycle (effort units, process/3-delegate.md): 5")
+        run(self.ws, "new-cycle", "customer-portal", "export-csv")
+        d = first(self.p / "cycles")
+        sep = "|-----|------|-------|-------|--------|-------|"
+        fill(d / "cycle.md", sep, sep + "\n| 1 | build | Claude | Opus 5.5 | high | 3 |\n| 2 | build | Claude | Opus 5.5 | high | 3 |")
+        self.assertIn("(6 of 5 units)", run(self.ws, "inbox").stdout)
+        fill(d / "cycle.md", "- Effort budget for this cycle (units, from overview.md):", "- Effort budget for this cycle (units, from overview.md): 8 (owner raised it from 5 on 2026-12-17)")
+        self.assertNotIn("effort budget", run(self.ws, "inbox").stdout)
+        run(self.ws, "board")
+        self.assertIn("| 6 / 8 |", (self.ws / "portfolio.md").read_text())
+        fill(d / "cycle.md", ": 8 (owner raised it from 5 on 2026-12-17)", ": 4")
+        self.assertIn("(6 of 4 units)", run(self.ws, "inbox").stdout)
+        fill(d / "cycle.md", ": 4", ": not set; owner to set it by 2026-12-20")
+        self.assertIn("(6 of 5 units)", run(self.ws, "inbox").stdout)
+        run(self.ws, "board")
+        self.assertIn("| 6 / 5 |", (self.ws / "portfolio.md").read_text())
+
 
 class FastLane(Base):
     def item(self, kind):
@@ -1062,6 +1080,13 @@ class FakeLinear(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         q = body["query"]
+        if re.search(r"\b(teams|projects)\s*\{", q):
+            # Real Linear prices an unbounded nested list at its default page size
+            # and refuses the lookup as too complex (HTTP 400).
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b'{"errors":[{"message":"Query too complex"}]}')
+            return
         if "teams(first" in q:
             data = {"teams": {"nodes": [{"id": "t1", "key": "ENG", "name": "Engineering"}]},
                     "projects": {"nodes": [{"id": "p1", "name": "customer-portal", "url": "https://linear.app/x/project/p1", "teams": {"nodes": [{"key": "ENG"}]}}]}}
@@ -1123,6 +1148,21 @@ class Linear(Base):
         run(self.ws, "linear", "reply", "customer-portal", iid, "Refunds are out of scope for this item; I opened a new intake.", env=self.env)
         self.assertNotIn("unanswered Linear comments", run(self.ws, "inbox").stdout)
         self.assertIn("- Reply: Refunds", f.read_text())
+
+    def test_sync_only_named_items(self):
+        fill(self.p / "overview.md", "- Linear team key (for example ENG):", "- Linear team key (for example ENG): ENG")
+        run(self.ws, "new-intake", "customer-portal", "export-csv")
+        run(self.ws, "new-intake", "customer-portal", "import-csv")
+        only = run(self.ws, "linear", "sync", "--only=CP-IN-002,CP-IN-999", env=self.env).stdout
+        self.assertIn("would create  CP-IN-002", only)
+        self.assertNotIn("CP-IN-001", only)
+        self.assertIn("not found: CP-IN-999", only)
+        run(self.ws, "linear", "sync", "--only=CP-IN-002", "--apply", env=self.env)
+        files = sorted(x for x in (self.p / "intake").iterdir() if not x.name.startswith("."))
+        self.assertNotIn("- Linear: ENG-", files[0].read_text())
+        self.assertIn("- Linear: ENG-", files[1].read_text())
+        self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "--onyl=CP-IN-001", env=self.env, ok=False).stdout)
+        self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "customer-portal", "extra", env=self.env, ok=False).stdout)
 
 
 if __name__ == "__main__":
