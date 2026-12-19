@@ -1378,11 +1378,11 @@ def linear_sync(*args):
     flags = [a for a in args if a.startswith("--")]
     rest = [a for a in args if not a.startswith("--")]
     unknown = [f for f in flags if f != "--apply" and not f.startswith("--only=")]
-    if unknown or len(rest) > 1:
+    only = {x.strip() for f in flags if f.startswith("--only=") for x in f[len("--only="):].split(",") if x.strip()}
+    if unknown or len(rest) > 1 or (any(f.startswith("--only=") for f in flags) and not only):
         fail("Usage: linear sync [slug] [--only=ID,ID] [--apply]")
     slug = rest[0] if rest else None
     apply = "--apply" in flags
-    only = {x.strip() for f in flags if f.startswith("--only=") for x in f[len("--only="):].split(",") if x.strip()}
     seen = set()
     teams, projects = linear_lookup()
     prods = [ROOT / "products" / slug] if slug else sorted(x for x in (ROOT / "products").iterdir() if (x / "overview.md").exists())
