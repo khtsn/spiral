@@ -1,6 +1,6 @@
 # 9. Release and watch
 
-After the eval gate passes, before the review. Only for work that reaches users. Template: `templates/cycle/release.md`.
+After the eval gate passes, before the review. Only for work that reaches users. Template: `templates/cycle/release.md`. Simple lane items ship by their own Ship stage instead (`process/simple-lane.md`).
 
 ## Before the first stage
 - The change is behind a feature flag or a limited rollout. Turning it off needs no deploy.

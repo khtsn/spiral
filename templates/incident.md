@@ -4,7 +4,6 @@
 - Severity (1, 2 or 3):
 - Lead:            Declared at:
 - Status: open / harm stopped / fixed / closed
-- Linear:
 
 ## 1. Stop the harm
 - What was switched off or rolled back, by whom, at what time:

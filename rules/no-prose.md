@@ -38,5 +38,5 @@ Anything an agent reads as guidance: AGENTS.md, CLAUDE.md, system and task promp
 - When an agent breaks a written rule: the fix is a check, not more prose.
 
 ## Who runs it
-- Audit agent: Claude, Opus 5.5 at high effort, or the bake-off winner for review work. It may write checks and tests on a branch and run ablations in a sandbox.
+- Audit agent: the no-prose audit row in `process/3-delegate.md`. It may write checks and tests on a branch and run ablations in a sandbox.
 - A person approves deletions of prose and merges the new checks.

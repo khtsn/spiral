@@ -2,6 +2,7 @@
 
 ## Branches and commits
 - One branch per item, named <type>/<item-id>-<short-name> (for example feat/PAY-12-refund-limit).
+- A prototype's preview branch is spike/<prototype ID>-<short-name> (for example spike/PAY-P-003-refund-preview). It is a draft: never merged to the default branch, never released. A lane that reuses its code does so on the lane item's own branch, with tests (`process/0-prototype.md`).
 - Small commits with a clear message: what changed and why. Agents note the model and effort in the commit body.
 - Tests committed before or with the code they cover.
 
@@ -24,7 +25,7 @@
 - [ ] New agent-facing prose passed the no-prose rule
 - [ ] Proof it works in the PR: commands run, their output, and the feature seen working
 - [ ] Unslop lint passes on changed text, PR description and commit messages
-- [ ] Comment review report attached; no comments outside the five exceptions
+- [ ] Comment review report attached (simple lane items have none: `process/simple-lane.md`); no comments outside the five exceptions
 - [ ] Reviewer is not the builder; for agent-built code, a person approves the merge
 
 ## Merging
