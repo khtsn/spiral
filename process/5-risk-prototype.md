@@ -8,7 +8,8 @@ Rank the risks in the cycle file and check each agent risk: wrong or made-up out
 ## Prototype step (before detailed implementation)
 Each full cycle tests its riskiest unknown with a cheap prototype after risk analysis and before the real build, so the build starts from evidence instead of guesses.
 
-- **When it's required:** every item of 5 to 13 points, and any item with a new user flow, new agent behaviour or an unclear requirement. Fast lane items skip it. Items at 21 are split first.
+- **When it's required:** every full cycle item of 5 to 13 points, and any full cycle item with a new user flow, new agent behaviour or an unclear requirement. Fast lane and simple lane items skip it. Items at 21 are split first.
+- **When the item came from a kept prototype** (`process/0-prototype.md`): rank risks only. The prototype and its tryout notes stand in for this step's prototype: name its ID in the cycle file's prototype section. The prototype review below still happens: a person decides go ahead, change the plan or drop, with the prototype as the evidence. Build a new prototype only for a risk the first one did not test.
 - **Three kinds:**
   - UI mock: a clickable mock, with 3 to 5 user or stakeholder reactions.
   - Agent test: the prompt run on 10 to 20 real inputs, with accuracy and cost per run recorded.

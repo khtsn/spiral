@@ -4,7 +4,7 @@ A scheduled cleanup run for one product. It starts only when a user asks for it.
 
 ## Setting it up
 - A user asks for a nightly audit on a product. Copy `templates/nightly-audit.md` to `products/<slug>/nightly/`.
-- Ask the user what time it should run. Default: 4am in the product's time zone. Record the answer and the areas in scope.
+- Run time: 04:00 in the product's time zone unless the user named one. Tell the user the time you picked (`AGENTS.md`, Autonomy). Record it and the areas in scope.
 - Agent, model and effort follow `process/3-delegate.md`. The run is supervised: whoever launches it waits until it exits and delivers the report (`rules/research.md`).
 
 ## Each night

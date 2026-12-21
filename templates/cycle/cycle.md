@@ -5,8 +5,7 @@
 - Dates: start ... / review ... (aim for 1 to 2 days per cycle)
 - Owner:
 - Stage: plan
-- Linear:
-- Agents used this cycle (role / Codex or Claude / model / effort, pinned for the cycle, see process/3-delegate.md):
+- Agents used this cycle (role / Codex or Claude / model / effort / fast mode, pinned for the cycle, see process/3-delegate.md):
 - Step-ups during the cycle (what failed, what changed):
 - Effort budget for this cycle (units, from overview.md):
 
@@ -48,7 +47,7 @@ Check each agent risk:
 - [ ] Cost per run and at scale
 - [ ] Drift after model or data changes
 
-## 2b. Prototype (required for 5-13 points, new user flows, new agent behaviour or unclear requirements)
+## 2b. Prototype (required in a full cycle for 5-13 points, new user flows, new agent behaviour or unclear requirements)
 - Top risks tested:
 - Kind: UI mock / agent test / technical test
 - Time limit (half a day to 1 day):
