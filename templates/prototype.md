@@ -4,7 +4,6 @@
 - Date:
 - Owner:
 - Stage: prototype
-- Linear:
 - From (who asked, where):
 - Request (copied word for word):
 - Intake opened on keep:

@@ -6,9 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent
@@ -732,23 +730,6 @@ class SimpleLane(SimpleHelpers, Base):
         self.assertIn("Acceptance test command", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
 
 
-class SimpleLaneLinear(SimpleHelpers, Base):
-    def test_sync_includes_simple_items(self):
-        srv = HTTPServer(("127.0.0.1", 0), FakeLinear)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            env = {"LINEAR_API_KEY": "test", "SPIRAL_LINEAR_TEST_URL": f"http://127.0.0.1:{srv.server_port}/"}
-            fill(self.p / "overview.md", "- Linear team key (for example ENG):", "- Linear team key (for example ENG): ENG")
-            self.simple_item()
-            out = run(self.ws, "linear", "sync", env=env).stdout
-            self.assertIn("would create  CP-001", out)
-            run(self.ws, "linear", "sync", "--apply", env=env)
-            self.assertIn("- Linear: ENG-", first(self.p / "simple").read_text())
-        finally:
-            srv.shutdown()
-            srv.server_close()
-
-
 ENTRY = ["feature", "clear-goal", "no-money", "no-personal-data", "no-security"]
 
 
@@ -1039,134 +1020,6 @@ class Prototype(PrototypeHelpers, SimpleHelpers, Base):
         run(self.ws, "board")
         self.assertIn("| CP-P-001 | prototype | tryout |", (self.p / "backlog.md").read_text())
         self.assertIn("| 1 |", (self.ws / "portfolio.md").read_text())
-
-
-class PrototypeLinear(PrototypeHelpers, Base):
-    def test_prototype_issue_in_backlog_then_unstarted_on_keep(self):
-        s = load_spiral()
-        self.assertEqual(s.STAGE_TO_STATE["prototype"], "backlog")
-        self.assertEqual(s.STAGE_TO_STATE["tryout"], "backlog")
-        self.assertEqual(s.STAGE_TO_STATE["accepted"], "unstarted")
-        srv = HTTPServer(("127.0.0.1", 0), FakeLinear)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            env = {"LINEAR_API_KEY": "test", "SPIRAL_LINEAR_TEST_URL": f"http://127.0.0.1:{srv.server_port}/"}
-            fill(self.p / "overview.md", "- Linear team key (for example ENG):", "- Linear team key (for example ENG): ENG")
-            f, _ = self.proto()
-            self.assertIn("would create  CP-P-001", run(self.ws, "linear", "sync", env=env).stdout)
-            run(self.ws, "linear", "sync", "--apply", env=env)
-            self.assertEqual(FakeLinear.created[-1]["stateId"], "s1")
-            self.assertIn("CP-P-001", FakeLinear.created[-1]["title"])
-            run(self.ws, "advance", "customer-portal", "CP-P-001", env=env)
-            self.decide(f, "keep")
-            run(self.ws, "advance", "customer-portal", "CP-P-001", env=env)
-            FakeLinear.updated.clear()
-            out = run(self.ws, "linear", "sync", "--apply", env=env).stdout
-            self.assertIn("CP-P-001 = ENG-", out)
-            self.assertIn("(unstarted)", out)
-            self.assertIn("s3", FakeLinear.updated)
-        finally:
-            srv.shutdown()
-            srv.server_close()
-
-
-class FakeLinear(BaseHTTPRequestHandler):
-    created = []
-    updated = []
-
-    def log_message(self, *a):
-        pass
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        q = body["query"]
-        if re.search(r"\b(teams|projects)\s*\{", q):
-            # Real Linear prices an unbounded nested list at its default page size
-            # and refuses the lookup as too complex (HTTP 400).
-            self.send_response(400)
-            self.end_headers()
-            self.wfile.write(b'{"errors":[{"message":"Query too complex"}]}')
-            return
-        if "teams(first" in q:
-            data = {"teams": {"nodes": [{"id": "t1", "key": "ENG", "name": "Engineering"}]},
-                    "projects": {"nodes": [{"id": "p1", "name": "customer-portal", "url": "https://linear.app/x/project/p1", "teams": {"nodes": [{"key": "ENG"}]}}]}}
-        elif "workflowStates" in q:
-            data = {"workflowStates": {"nodes": [{"id": "s1", "name": "Backlog", "type": "backlog", "position": 0},
-                                                 {"id": "s2", "name": "In Progress", "type": "started", "position": 1},
-                                                 {"id": "s3", "name": "Todo", "type": "unstarted", "position": 0}]}}
-        elif "issueCreate" in q:
-            FakeLinear.created.append(body["variables"]["in"])
-            n = len(FakeLinear.created)
-            data = {"issueCreate": {"success": True, "issue": {"id": f"uuid-{n}", "identifier": f"ENG-{n}", "url": f"https://linear.app/x/issue/ENG-{n}"}}}
-        elif "issue(id" in q:
-            data = {"issue": {"comments": {"nodes": [{"body": "Can we include refunds too?", "createdAt": "2026-12-17T01:00:00Z", "user": {"name": "Lan"}, "botActor": None}]}}}
-        else:
-            if "issueUpdate" in q:
-                FakeLinear.updated.append(body["variables"]["s"])
-            data = {"issueUpdate": {"success": True}, "commentCreate": {"success": True}}
-        out = json.dumps({"data": data}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(out)
-
-
-class Linear(Base):
-    def setUp(self):
-        super().setUp()
-        self.srv = HTTPServer(("127.0.0.1", 0), FakeLinear)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.env = {"LINEAR_API_KEY": "test", "SPIRAL_LINEAR_TEST_URL": f"http://127.0.0.1:{self.srv.server_port}/"}
-
-    def tearDown(self):
-        self.srv.shutdown()
-        self.srv.server_close()
-        super().tearDown()
-
-    def test_without_key(self):
-        r = run(self.ws, "linear", "check", env={"LINEAR_API_KEY": ""}, ok=False)
-        self.assertIn("not set up", r.stdout)
-
-    def test_check_sync_pull(self):
-        r = run(self.ws, "linear", "check", env=self.env, ok=False)
-        self.assertIn("missing", r.stdout)
-        fill(self.p / "overview.md", "- Linear team key (for example ENG):", "- Linear team key (for example ENG): ENG")
-        self.assertIn("ready", run(self.ws, "linear", "check", env=self.env).stdout)
-        run(self.ws, "new-intake", "customer-portal", "export-csv")
-        self.assertIn("would create", run(self.ws, "linear", "sync", env=self.env).stdout)
-        self.assertIn("-> ENG-", run(self.ws, "linear", "sync", "--apply", env=self.env).stdout)
-        desc = FakeLinear.created[-1]["description"]
-        self.assertIn("`products/customer-portal/intake/", desc)
-        self.assertNotIn("\\", desc)
-        f = first(self.p / "intake")
-        self.assertIn("- Linear: ENG-", f.read_text())
-        run(self.ws, "check")
-        run(self.ws, "linear", "pull", env=self.env)
-        self.assertIn("Lan: Can we include refunds too?", f.read_text())
-        self.assertIn("unanswered Linear comments", run(self.ws, "inbox").stdout)
-        iid = f.name.split("-", 3)[3].rsplit("-export", 1)[0]
-        run(self.ws, "linear", "reply", "customer-portal", iid, "Refunds are out of scope for this item; I opened a new intake.", env=self.env)
-        self.assertNotIn("unanswered Linear comments", run(self.ws, "inbox").stdout)
-        self.assertIn("- Reply: Refunds", f.read_text())
-
-    def test_sync_only_named_items(self):
-        fill(self.p / "overview.md", "- Linear team key (for example ENG):", "- Linear team key (for example ENG): ENG")
-        run(self.ws, "new-intake", "customer-portal", "export-csv")
-        run(self.ws, "new-intake", "customer-portal", "import-csv")
-        only = run(self.ws, "linear", "sync", "--only=CP-IN-002,CP-IN-999", env=self.env).stdout
-        self.assertIn("would create  CP-IN-002", only)
-        self.assertNotIn("CP-IN-001", only)
-        self.assertIn("not found: CP-IN-999", only)
-        run(self.ws, "linear", "sync", "--only=CP-IN-002", "--apply", env=self.env)
-        files = sorted(x for x in (self.p / "intake").iterdir() if not x.name.startswith("."))
-        self.assertNotIn("- Linear: ENG-", files[0].read_text())
-        self.assertIn("- Linear: ENG-", files[1].read_text())
-        self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "--onyl=CP-IN-001", env=self.env, ok=False).stdout)
-        self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "customer-portal", "extra", env=self.env, ok=False).stdout)
-        made = len(FakeLinear.created)
-        self.assertIn("Usage: linear sync", run(self.ws, "linear", "sync", "--only=", "--apply", env=self.env, ok=False).stdout)
-        self.assertEqual(len(FakeLinear.created), made)
-        self.assertNotIn("- Linear: ENG-", files[0].read_text())
 
 
 if __name__ == "__main__":

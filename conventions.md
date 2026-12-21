@@ -35,10 +35,6 @@ Numbers only go up and are never reused. Use the item ID in branch names, commit
 - A prototype's preview branch is `spike/<ID>-<short-name>`, for example `spike/CP-P-004-help-panel`. It is never merged (`process/0-prototype.md`).
 - Worktree and scratch paths follow the ID, so one task's code and files are easy to find and remove together (`AGENTS.md`).
 
-## Linear
-- Each product's overview names its Linear team key and project. One Linear issue per prototype, intake, cycle, simple lane item, fast lane item and incident, titled with the item ID.
-- The item file holds `- Linear: <issue ID> <url> id=<uuid>`, written only by `linear sync`. The file is the record; Linear is the team's view.
-
 ## Ownership
 - Every product has one owner in `overview.md` and `portfolio.md`.
 - Every rule file and template has an owner in `rules/README.md` or this file.
@@ -56,5 +52,5 @@ Risk registers, decision logs, the debate log, the bake-off record and lessons l
 | Area | Owner | Last reviewed |
 |------|-------|---------------|
 | process/ | | 2026-12-18 |
-| templates/ | | 2026-12-18 |
-| shared/ | | 2026-12-18 |
+| templates/ | | 2026-12-21 |
+| shared/ | | 2026-12-21 |

@@ -4,7 +4,6 @@
 - Date:
 - Owner:
 - Stage: build
-- Linear:
 - Type: bug fix / clarify requirement / small task / wording
 
 ## Estimate (before starting)

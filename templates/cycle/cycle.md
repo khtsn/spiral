@@ -5,7 +5,6 @@
 - Dates: start ... / review ... (aim for 1 to 2 days per cycle)
 - Owner:
 - Stage: plan
-- Linear:
 - Agents used this cycle (role / Codex or Claude / model / effort / fast mode, pinned for the cycle, see process/3-delegate.md):
 - Step-ups during the cycle (what failed, what changed):
 - Effort budget for this cycle (units, from overview.md):
