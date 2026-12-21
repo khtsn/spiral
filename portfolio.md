@@ -8,6 +8,7 @@ Built from the product files by `tools/spiral.py board`. Do not edit between the
 <!-- board:start -->
 | Product (code) | Owner | Active cycles (stage) | Simple lane items (stage) | Last gate | Top open risk (score) | Points in progress | Effort units / budget per cycle | Open incidents | Waiting on a person |
 |----------------|-------|-----------------------|---------------------------|-----------|-----------------------|--------------------|---------------------------------|----------------|---------------------|
+| casc-sync (CASC) | khtsn | none | none | none yet |  | 0 | 0 / not set |  | 1 |
 <!-- board:end -->
 
 ## Weekly portfolio review

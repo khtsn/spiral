@@ -9,5 +9,5 @@ Highest risk first. Estimate before work starts (Fibonacci, higher of complexity
 <!-- items:start -->
 | ID | Kind | Stage or status | File |
 |----|------|-----------------|------|
-| CASC-IN-001 | intake | open | `products\casc-sync\intake\2026-12-19-CASC-IN-001-syncthing-golden-rebuild.md` |
+| CASC-IN-001 | intake | open | `products/casc-sync/intake/2026-12-19-CASC-IN-001-syncthing-golden-rebuild.md` |
 <!-- items:end -->
