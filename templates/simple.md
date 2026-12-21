@@ -4,7 +4,6 @@
 - Date:
 - Owner:
 - Stage: intake
-- Linear:
 - From intake:
 - Builder (agent, model, effort and fast mode from process/3-delegate.md):
 - Flag name:

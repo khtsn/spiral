@@ -15,5 +15,5 @@ Places where the same rule is written more than once, or prose could become a ch
 
 ## Already turned into checks (version 3.3.0)
 - Cycle and fast lane stages change only through `advance`, which checks the proof for each step.
-- `check` fails on a cycle or fast lane file without a valid stage, an effort log row whose units don't match its effort level, or a malformed Linear line.
+- `check` fails on a cycle or fast lane file without a valid stage or an effort log row whose units don't match its effort level.
 - The portfolio status table and backlog open items are built by `board`, not typed.

@@ -17,7 +17,7 @@
 | Step or field | Why | Keep, change or delete |
 |---------------|-----|------------------------|
 
-## Tool problems (`tools/spiral.py`, inbox, board, Linear)
+## Tool problems (`tools/spiral.py`, inbox, board)
 | Command | What was wrong | Fixed in version |
 |---------|----------------|------------------|
 

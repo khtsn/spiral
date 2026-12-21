@@ -17,8 +17,6 @@
 - Nightly audit: off / on at <time> (process/nightly-audit.md)
 - Has a UI: yes / no
 - Design system: products/<name>/design-system.md (approved / draft / missing)
-- Linear team key (for example ENG):
-- Linear project (empty means the product slug):
 - Repo URL:
 - Default branch: main
 - Links (designs, dashboards):
