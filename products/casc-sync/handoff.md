@@ -4,7 +4,6 @@ Status of the sample MVP for syncing Blizzard game data (CASC) with Syncthing, w
 
 ## Where it stands
 - Stage: intake, not routed. `CASC-IN-001` scores 8 on ambiguity; round 1 questions are with khtsn and none are answered.
-- Linear issue: ZAC-39 in project MVPs (team ZAC), state Backlog. The findings and the open questions are in a comment on the issue.
 - Nothing is built. The proof of concept only read the game folders. No Syncthing setting was changed.
 - Nothing is committed to git. `products/` was already untracked before this work.
 
