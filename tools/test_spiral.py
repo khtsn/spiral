@@ -1429,6 +1429,16 @@ class Prototype(PrototypeHelpers, Base):
             self.assertIn("'- Stage:' must be one of prototype, tryout, accepted, dropped", run(self.ws, "check", ok=False).stdout)
             self.assertNotIn(" -> ", run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False).stdout)
 
+    def test_a_prototype_kept_on_5x_names_its_intake(self):
+        f, _ = self.proto()
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        self.decide(f, "keep")
+        run(self.ws, "advance", "customer-portal", "CP-P-001")
+        f.write_text(re.sub(r"^- Item opened on keep:.*$", "- Intake opened on keep: CP-IN-001", f.read_text(), count=1, flags=re.M))
+        r = run(self.ws, "advance", "customer-portal", "CP-P-001", ok=False)
+        self.assertIn("already accepted", r.stdout)
+        self.assertIn("intake CP-IN-001", r.stdout)
+
     def test_check_flags_a_prototype_branch_merged_to_the_default_branch(self):
         self.proto()
         repo = self.tmp / "repos" / "customer-portal"

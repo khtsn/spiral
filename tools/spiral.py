@@ -1379,6 +1379,8 @@ def advance_prototype(p, item_id, f):
     if cur not in PROTOTYPE_STAGES:
         fail(f"{f.relative_to(ROOT).as_posix()} has no valid '- Stage:' line ({', '.join(PROTOTYPE_STAGES)}).")
     if cur == "accepted":
+        if field(t, "Intake opened on keep") and not field(t, "Item opened on keep"):
+            fail(f"{item_id} is already accepted: the work goes on from 5.x intake {field(t, 'Intake opened on keep')}, as an item whose From line names it. Nothing moves from a prototype to build, a merge or a deploy.")
         fail(f"{item_id} is already accepted: the work goes on in item {field(t, 'Item opened on keep')}, from design. Nothing moves from a prototype to build, a merge or a deploy.")
     if cur == "dropped":
         fail(f"{item_id} is already dropped.")
