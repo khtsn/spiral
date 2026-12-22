@@ -21,15 +21,15 @@ Suspect the way you observed it before the system: wrong environment, wrong bran
 
 ## Script the check
 - Prefer a deterministic script that reruns the comparison over a one-time look.
-- Keep its output where a person can see it: linked in the cycle file, eval report or PR.
+- Keep its output where a person can see it: in the item's proof folder or the PR.
 - Commit the script when the trail must be auditable later, for example for anything touching money, data, security or many users.
 
 ## Where it applies
 | Step | Proof required |
 |------|----------------|
-| Build, each item | Run output of the relevant tests on the current commit; the feature run once end to end |
-| Fast lane | The fix seen working (bug no longer reproduces), plus test output |
-| Simple lane | One proof file per acceptance criterion, made by `prove` on the current commit, checked by a person at the look |
-| Eval gate | Every checkbox backed by a link to run output, not a statement |
-| Prototype review | The prototype run in front of the reviewer, or a recording of it |
+| Build, each slice | Its grade, pass or fail, with the run output |
+| Build, each criterion | One proof file from `prove` on the current commit (`process/1-item.md`, Build) |
+| Review | The reviewer runs it and compares it with the reference (`process/1-item.md`, Build); test screenshots don't count |
+| Ship | The real values seen after deploy, against the expected ones |
+| Prototype tryout | The prototype run in front of the person, or a recording of it |
 | Agent reports | Include commands run and their output; "done" without output is sent back |

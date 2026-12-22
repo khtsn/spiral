@@ -29,7 +29,7 @@ Research and fact-checks go through the research desk (rules/research.md): live 
 Follow rules/no-comments.md: no narration, commented-out code or workaround comments; fix surprising code instead of explaining it; never suppress a lint or type rule that protects correctness.
 
 ## Code Mode
-For 3 or more tool calls, write one script in the task's scratch `scripts/` folder and return only the result. Scripts read and prepare; they never send, delete, pay or merge. Which of those need a person: the workspace `AGENTS.md` (Autonomy) and `rules/prompts-and-agents.md`. See the workspace `rules/code-mode.md`.
+For 3 or more tool calls, write one script in the task's scratch `scripts/` folder and return only the result. Scripts read and prepare; they never send, delete, pay or merge. Which of those need a person: the workspace `AGENTS.md` (Autonomy) and `rules/prompts-and-agents.md`; who merges: the workspace `process/1-item.md` (Who merges). See the workspace `rules/code-mode.md`.
 
 ## Developer-friendly and user-friendly
 Follow rules/developer-friendly.md (one way to do each thing, no utils files, no pass-through wrappers) and, for UI, rules/user-friendly.md (one main action per screen, designed empty, loading and error states, no decoration that doesn't serve the task).

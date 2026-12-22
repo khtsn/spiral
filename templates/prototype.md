@@ -6,12 +6,12 @@
 - Stage: prototype
 - From (who asked, where):
 - Request (copied word for word):
-- Intake opened on keep:
+- Item opened on keep:
 
-Stage, guards, entry check and tryout: `process/0-prototype.md`. Stages change only through `advance`. No points, routing or sign-offs until a person keeps it.
+Stage, guards, entry check and tryout: `process/0-prototype.md`. Stages change only through `advance`. No points or sign-offs until the product owner keeps it.
 
 ## Entry check
-Written and ticked by `new-prototype`. If any line is not true, the request starts at intake instead.
+Written and ticked by `new-prototype`. If any line is not true, the request starts as an item instead.
 
 ## Guards
 The agent ticks both before the tryout.
@@ -28,7 +28,7 @@ Written by `new-prototype`. When it runs out, the owner drops the prototype or g
 - Extension new end:
 
 ## Tryout
-A person tries the prototype. The notes are the evidence intake sharpens and estimates from, and the source of a simple lane item's Given / When / Then criteria.
+A person tries the prototype. On keep, the notes go into the new item, where design takes its Given / When / Then criteria from them.
 - Tried by:
 - Tryout notes:
 - Decision (keep, change or drop):

@@ -5,14 +5,15 @@
 - Owner:
 - Goal (one sentence):
 - Users:
-- Default agent per role: the classes in `process/3-delegate.md`. List only roles where this product differs, with the owner's yes:
+- Default agent per role: the classes in `process/agents.md`. List only roles where this product differs, with the owner's yes:
 - What agents may do alone:
 - What needs a person's sign-off:
+- Agents merge (yes, or no when a person merges; `can-merge` reads it):
+- Merging deploys by itself (yes or no):
+- Acceptance test command (`prove` runs it per criterion, see process/1-item.md):
+- Release stages (each gets its own go, in order, comma separated; empty means one deploy):
 - Eval budget: cost per run limit, latency limit
-- Effort budget per cycle (effort units, process/3-delegate.md):
-- Effort budget per simple lane item (effort units; empty means 10):
-- Acceptance test command (simple lane; `prove` runs it once per criterion, see process/simple-lane.md):
-- Release stages (default all four, process/9-release-watch.md; say which to skip and why):
+- Effort budget per item (effort units, process/agents.md; empty means none):
 - Incident contacts and who to tell users (process/incident.md):
 - Nightly audit: off / on at <time> (process/nightly-audit.md)
 - Has a UI: yes / no

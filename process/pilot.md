@@ -4,7 +4,7 @@ Before the process is trusted across products, run it on one real product. The p
 
 ## Setup
 - Pick one product with real work this week and a person who can sign off. Create it with `new-product` if it isn't there.
-- Pick 3 to 5 real requests: at least one fast lane item, one simple lane item and one full cycle, and one new feature request that starts prototype first. Include one with some risk, so the gate and release steps run.
+- Pick 3 to 5 real requests: at least one item of 3 points or less, one of 5 to 8 points, one that can't be undone, and one new feature request that starts prototype first. Include one with release stages, so more than one go runs.
 - Copy `templates/pilot.md` to `products/<slug>/pilot.md`.
 
 ## While it runs

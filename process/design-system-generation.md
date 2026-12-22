@@ -1,10 +1,10 @@
 # Generating a design system from existing code
 
-Use when a product has UI but no `design-system.md`. Intake asks the owner first:
+Use when a product has UI but no `design-system.md`. Design asks the owner first:
 "This product has no design system file. Should I generate one from the current code?"
 
 ## Who and how
-- Agents: drafting follows the design-system draft row in `process/3-delegate.md` (code, prose and judgment); reviewing the draft follows the design-system draft review row (review and design panel). Reading only: they change no product code.
+- Agents: drafting follows the design-system draft row in `process/agents.md` (code, prose and judgment); reviewing the draft follows the design-system draft review row (review and design panel). Reading only: they change no product code.
 - Output: `products/<name>/design-system.md` filled in from the code, plus `templates/repo/AGENTS.md` for the repo.
 
 ## Steps

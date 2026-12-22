@@ -21,7 +21,7 @@
 
 ## 3. Churn alarm
 - Areas with repeated findings across rounds:
-- Follow-up items filed for a structural fix (sent to intake):
+- Follow-up items opened for a structural fix (item IDs):
 
 ## 4. Morning report
 - Areas checked:
