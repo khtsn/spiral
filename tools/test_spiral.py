@@ -98,6 +98,13 @@ class TimeZone(unittest.TestCase):
         self.assertEqual(s.TODAY, datetime.datetime.now(utc7).date().isoformat())
 
 
+# A fake gh for can-merge's CI check: `pr checks <url>` passes only when <tmp>/ci.txt says pass.
+GH = """import pathlib, sys
+ci = pathlib.Path(__file__).with_name("ci.txt")
+sys.exit(0 if ci.exists() and ci.read_text().strip() == "pass" else 1)
+"""
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -110,8 +117,11 @@ class Base(unittest.TestCase):
         (self.ws / "products" / ".keep").write_text("")  # as in a fresh clone; no command may treat it as a product
         run(self.ws, "new-product", "customer-portal", "CP", "Khanh")
         self.p = self.ws / "products" / "customer-portal"
+        (self.tmp / "gh.py").write_text(GH)
+        os.environ["SPIRAL_GH"] = f'"{sys.executable}" -I "{self.tmp / "gh.py"}"'
 
     def tearDown(self):
+        os.environ.pop("SPIRAL_GH", None)
         def writable(func, path, *_):
             os.chmod(path, 0o700)
             func(path)
@@ -405,8 +415,32 @@ if "dirty" in spec:
 sys.exit(1 if fail else 0)
 """
 
+# The product's check command: all tests, lint, types and build. Two items that each pass alone can fail together (two clash files).
+CHECK = """import pathlib, sys
+print("all tests, lint, types and build")
+sys.exit(1 if pathlib.Path("checkfail.txt").exists() or len(list(pathlib.Path(".").glob("*clash*.txt"))) > 1 else 0)
+"""
+
+# A bug fix's new test: it passes only once the fix (fixed.txt) is in.
+BUG = """import pathlib, sys
+sys.exit(0 if pathlib.Path("fixed.txt").exists() else 1)
+"""
+
 Q, CRIT, VAL = "| Owner question", "| ID | Criterion", "| Value | Where"
-CHAL, SLICE, REV, FIND = "| Challenge round", "| Slice |", "| Reviewer (agent", "| ID | Finding"
+CHAL, SLICE, REV, FIND, DIFF = "| Challenge round", "| Slice |", "| Reviewer (agent", "| ID | Hit", "| Difference |"
+APPROVED = '"go ahead with this plan", Khanh, 2026-12-22 10:00'
+OFF = 'off: "no need to ask me", Khanh, 2026-12-20 09:00'
+
+
+def panel(undo="yes"):
+    return (("Codex, gpt-6.3-astra", undo), ("Claude, Fable 5.2", undo), ("Claude, Opus 5.5", undo))
+
+
+def later(minutes=2):
+    """A time a few minutes from now, in the workspace's time zone, as values read after a deploy carry it."""
+    import datetime
+    now = datetime.datetime.now(load_spiral().TZ).replace(tzinfo=None)
+    return f"{now + datetime.timedelta(minutes=minutes):%Y-%m-%d %H:%M}"
 
 
 class ItemHelpers:
@@ -414,91 +448,143 @@ class ItemHelpers:
         run(self.ws, "new-item", "customer-portal", name, *([str(points)] if points else []), *(["can-undo"] if undo else []))
         return sorted((self.p / "items").glob(f"*-{name}.md"))[-1]
 
-    def design(self, f, points=5, undo="yes", schema="no", model="no", challenge=0):
+    def design(self, f, points=5, undo="yes", schema="no", model="no", challenge=0, unclear="no"):
         setline(f, "Points", points)
         setline(f, "Can be undone", undo)
+        setline(f, "Right answer unclear", unclear)
         setline(f, "Schema changes", schema)
         setline(f, "Output comes from a model", model)
+        setline(f, "Bug fix test", "none")
+        setline(f, "Plan approved", APPROVED)
         setline(f, "Designed by", "Claude, Opus 5.5")
         setline(f, "Studied first", "tags.ts save path and 20 real order rows")
         setline(f, "Reference to compare with", "the live order list on a phone")
         setline(f, "Request", "Let support staff tag orders in bulk.")
         setline(f, "Sharpened request", "Support staff tag up to 50 orders at once.")
-        setline(f, "Summary posted to the owner", "team chat, 2026-12-22 10:00")
         add_rows(f, CRIT, ["AC1", "Given a list, When the user tags rows, Then the tags show", "screenshot", "", "", ""],
                  ["AC2", "Given tags, When the API is called, Then it returns them", "output", "", "", ""])
         add_rows(f, VAL, ["orders tagged per day", "admin report", "at least 1", "", ""])
         for n in range(1, challenge + 1):
             add_rows(f, CHAL, [str(n), "Codex, gpt-6.3-astra", f"finding {n}", f"change {n}"])
 
+    def repo(self):
+        """The product's main clone in <work>/repos, where can-deploy looks; main holds the acceptance test and the check."""
+        r = self.tmp / "repos" / "customer-portal"
+        if not r.exists():
+            r.mkdir(parents=True)
+            (r / "accept.py").write_text(ACCEPT)
+            (r / "check.py").write_text(CHECK)
+            (r / "fail.txt").write_text("")
+            (r / "tests").mkdir()
+            (r / "tests" / "test_tags.py").write_text("def test_tags():\n    assert True\n")
+            git_in(r, "init", "-q", "-b", "main")
+            git_in(r, "add", ".")
+            git_in(r, "commit", "-q", "-m", "first")
+            self.live = self.head(r)
+            setline(self.p / "overview.md", "Acceptance test command", f'"{sys.executable}" -I accept.py')
+            setline(self.p / "overview.md", "Check command", f'"{sys.executable}" -I check.py')
+        return r
+
     def tree(self, f):
-        """The product repo: main with the acceptance test, then the item's branch, where checkout would put it."""
-        name = f.stem.split("-", 5)[5]
-        t = self.tmp / "worktrees" / "customer-portal" / f"{f.stem.split('-')[3]}-{f.stem.split('-')[4]}-{name}"
-        t.mkdir(parents=True)
-        (t / "accept.py").write_text(ACCEPT)
-        (t / "fail.txt").write_text("")
-        (t / "tests").mkdir()
-        (t / "tests" / "test_tags.py").write_text("def test_tags():\n    assert True\n")
-        git_in(t, "init", "-q", "-b", "main")
-        git_in(t, "add", ".")
-        git_in(t, "commit", "-q", "-m", "first")
-        git_in(t, "checkout", "-q", "-b", f"feat/CP-001-{name}")
-        setline(self.p / "overview.md", "Acceptance test command", f'"{sys.executable}" -I accept.py')
+        """The item's worktree and branch from main, where checkout would put them."""
+        name, iid = f.stem.split("-", 5)[5], self.id(f)
+        t = self.tmp / "worktrees" / "customer-portal" / f"{iid}-{name}"
+        t.parent.mkdir(parents=True, exist_ok=True)
+        git_in(self.repo(), "worktree", "add", "-q", "-b", f"feat/{iid}-{name}", str(t), "main")
         return t
 
+    def branch(self, t):
+        return subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=t, capture_output=True, text=True).stdout.strip()
+
     def commit(self, t, fail="", files=None):
+        """A commit with a real change: each worktree adds a line to its own file, so items never clash by accident."""
         (t / "fail.txt").write_text(fail)
+        mine = t / f"{t.name}.txt"
+        mine.write_text((mine.read_text() if mine.exists() else "") + "change\n")
         for path, text in (files or {}).items():
+            (t / path).parent.mkdir(parents=True, exist_ok=True)
             (t / path).write_text(text)
-        git_in(t, "add", ".")
-        git_in(t, "commit", "-q", "--allow-empty", "-m", "change")
+        git_in(t, "add", "-A")
+        git_in(t, "commit", "-q", "-m", "change")
         return self.head(t)
 
     def head(self, t):
         return subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=t, capture_output=True, text=True).stdout.strip()
 
     def built(self, f, t, rounds="1"):
-        """Everything build needs except prove and the review."""
+        """Everything build needs except prove and the attack."""
         setline(f, "Builder", "Claude, Opus 5.5, xhigh")
         setline(f, "Rough version shown to the owner", "screenshot in team chat, 2026-12-22 11:00")
         setline(f, "Rollback tried", "2026-12-22, revert on staging, old list came back")
+        setline(f, "Compared", "20 masked real orders through main and the branch: tags added, nothing else changed")
         add_rows(f, SLICE, ["1", "end to end: tag one row and see it", "pass", "AC1 log"])
         setline(f, "Round", rounds)
 
-    def review(self, f, commit, reviewers=(("Codex, gpt-6.3-astra", "yes"),), findings=()):
+    def review(self, f, commit, reviewers=panel()[:1], findings=()):
         setline(f, "Commit reviewed", commit)
-        setline(f, "Given to the reviewer", "request, criteria, reference and commit, in a new session")
+        setline(f, "Given to the reviewer", "request, plan, criteria, reference and commit, in a new session")
+        setline(f, "Cases listed before the diff", "14 cases in the attacker's report, written before the diff")
         setline(f, "Tried and compared", "tagged 3 rows, wrong input, back, refresh; compared full size and cropped with the live list")
         add_rows(f, REV, *[list(r) for r in reviewers])
         if findings:
             add_rows(f, FIND, *[list(r) for r in findings])
 
-    def ready_to_ship(self, f, points=5, undo="yes"):
+    def second(self, f, t, vendor="Codex, gpt-6.3-astra"):
+        """The second Maker's build: its own branch from main, blind to the first."""
+        br = self.branch(t)
+        s = t.parent / (t.name + "-second")
+        git_in(self.repo(), "worktree", "add", "-q", "-b", br + "-second", str(s), "main")
+        (s / "second.txt").write_text("the other build\n")
+        git_in(s, "add", ".")
+        git_in(s, "commit", "-q", "-m", "second build")
+        setline(f, "Second build", f"{vendor}, {br}-second, {self.head(s)}")
+        return s
+
+    def safe(self, f, sha, verdict="safe"):
+        setline(f, "Safety check", f"{verdict} at {sha}: revert restores it, backup at 10:00, no migration, after 22:00; DevOps, 2026-12-22 11:00")
+
+    def ready_to_ship(self, f, points=5, undo="yes", safe=True):
         self.design(f, points=points, undo=undo, challenge=2 if points >= 8 or undo == "no" else 0)
         run(self.ws, "advance", "customer-portal", self.id(f))
         t = self.tree(f)
         sha = self.commit(t)
         run(self.ws, "prove", "customer-portal", self.id(f))
         self.built(f, t)
-        panel = (("Codex, gpt-6.3-astra", undo), ("Claude, Fable 5.2", undo), ("Claude, Opus 5.5", undo))
-        self.review(f, sha, reviewers=panel if points >= 8 or undo == "no" else panel[:1])
+        if undo == "no":
+            self.second(f, t)
+        self.review(f, sha, reviewers=panel(undo) if undo == "no" else panel()[:1])
         out = run(self.ws, "advance", "customer-portal", self.id(f)).stdout
         self.assertIn("build -> ship", out)
+        setline(f, "Pull request", f"https://github.com/example/customer-portal/pull/{number(self.id(f))}")
+        if safe:
+            self.safe(f, sha)
         return t
 
     def id(self, f):
         return re.search(r"CP-\d+", f.name).group()
 
-    def deploy(self, row, commit, values="1 order tagged in the admin report", result="ok"):
-        d = self.p / "deploys.md"
-        t = d.read_text()
-        t = re.sub(rf"^(\| {row} \|(?:[^|]*\|){{5}}).*$", lambda m: m.group(1) + f" {commit} | {values} | {result} |", t, count=1, flags=re.M)
-        d.write_text(t)
+    def merge(self, t, how="squash"):
+        """Merge the item's branch into main in the main clone, as the product repo would."""
+        br, r = self.branch(t), self.repo()
+        if how == "squash":
+            git_in(r, "merge", "-q", "--squash", br)
+            git_in(r, "commit", "-q", "-m", f"{br} (squashed)")
+        else:
+            git_in(r, "merge", "-q", "--no-ff", "-m", f"Merge {br}", br)
+        return self.head(r)
 
-    def built_item(self, name="bulk-tags", points=5, undo="yes", schema="no", model="no", files=None):
+    def can_deploy(self, row, live=None, ok=True):
+        return run(self.ws, "can-deploy", "customer-portal", row, str(self.repo()), *([live] if live else []), ok=ok)
+
+    def row(self, row, values=None, result="ok"):
+        """Values seen and Result, filled by the agent that deploys."""
+        d = self.p / "deploys.md"
+        values = values or f"1 order tagged, read {later()}"
+        d.write_text(re.sub(rf"^(\| {row} \|(?:[^|]*\|){{7}}).*$", lambda m: m.group(1) + f" {values} | {result} |", d.read_text(), count=1, flags=re.M))
+
+    def built_item(self, name="bulk-tags", points=5, undo="yes", schema="no", model="no", files=None, unclear="no"):
         f = self.item(name)
-        self.design(f, points=points, undo=undo, schema=schema, model=model, challenge=2 if points >= 8 or undo == "no" else 0)
+        self.design(f, points=points, undo=undo, schema=schema, model=model, challenge=2 if points >= 8 or undo == "no" else 0, unclear=unclear)
         if model == "yes":
             setline(f, "Evals", "v3, 40 of 40 pass")
         if schema == "yes":
@@ -508,8 +594,9 @@ class ItemHelpers:
         sha = self.commit(t, files=files)
         run(self.ws, "prove", "customer-portal", self.id(f), ok=False)
         self.built(f, t)
-        panel = (("Codex, gpt-6.3-astra", undo), ("Claude, Fable 5.2", undo), ("Claude, Opus 5.5", undo))
-        self.review(f, sha, reviewers=panel if points >= 8 or undo == "no" else panel[:1])
+        if undo == "no" or unclear == "yes":
+            self.second(f, t)
+        self.review(f, sha, reviewers=panel(undo) if undo == "no" else panel()[:1])
         return f, t, sha
 
     def refused(self, need, item="CP-001"):
@@ -517,15 +604,27 @@ class ItemHelpers:
         self.assertNotEqual(r.returncode, 0, need)
         self.assertIn(need, r.stdout)
 
-    def shipped(self, f, t, row="D1"):
-        self.deploy(row, self.head(t))
+    def shipped(self, f, t, row="D1", live=True):
+        """Merged, checked by can-deploy, deployed and read: everything ship needs."""
+        self.merge(t)
+        self.can_deploy(row, self.live if live else None)
+        self.row(row)
         fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
         setline(f, "Actual points", "5")
         setline(f, "Lesson", "none")
 
-    def merge_rules(self, agents="yes", deploys="no"):
+    def merge_rules(self, agents="yes", deploys="no", ci="pass"):
         setline(self.p / "overview.md", "Agents merge", agents)
         setline(self.p / "overview.md", "Merging deploys by itself", deploys)
+        (self.tmp / "ci.txt").write_text(ci)
+
+    def release_off(self, stages="staging, production"):
+        setline(self.p / "overview.md", "Release approval", OFF)
+        setline(self.p / "overview.md", "Release stages", stages)
+
+
+def number(i):
+    return int(re.search(r"\d+$", i).group())
 
 
 class Item(ItemHelpers, Base):
@@ -551,12 +650,13 @@ class Item(ItemHelpers, Base):
         run(self.ws, "board")
         self.assertIn("| CP-001 | item | design |", (self.p / "backlog.md").read_text())
 
-    def test_design_exit_needs_answers_criteria_values_marks_and_study(self):
+    def test_design_exit_needs_answers_criteria_values_marks_study_and_the_plan_approval(self):
         f = self.item()
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
-        for need in ("stays at design", "Points", "Can be undone", "Schema changes", "Output comes from a model", "Studied first",
-                     "Reference to compare with", "acceptance criteria", "expected real value", "Summary posted"):
+        for need in ("stays at design", "Points", "Can be undone", "Right answer unclear", "Schema changes", "Output comes from a model", "Studied first",
+                     "Reference to compare with", "acceptance criteria", "expected real value", "Plan approved", "Bug fix test"):
             self.assertIn(need, r)
+        self.assertNotIn("Summary posted", r)
         self.design(f)
         add_rows(f, Q, ["Should staff see other venues' tags?", ""])
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
@@ -570,6 +670,46 @@ class Item(ItemHelpers, Base):
         self.assertIn("Check-ins", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
         setline(f, "Check-ins", "along the way")
         self.assertIn("design -> build", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+
+    def test_the_plan_approval_is_the_owners_words_or_the_switch_off(self):
+        f = self.item()
+        self.design(f)
+        for bad in ("", "yes", '"fine", Lan, 2026-12-22 10:00', "Khanh said fine, 2026-12-22", '"fine", Khanh', "off"):
+            setline(f, "Plan approved", bad)
+            self.refused("Plan approved")
+        self.assertIn("CP-001: approve the plan", run(self.ws, "inbox").stdout)
+        ov = self.p / "overview.md"
+        setline(ov, "Plan approval", "off, the owner said so")
+        self.refused("Plan approved")
+        setline(ov, "Plan approval", OFF)
+        self.assertNotIn("approve the plan", run(self.ws, "inbox").stdout)
+        self.assertIn("design -> build", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        g = self.item("refund-cap")
+        self.design(g, undo="no", challenge=2)
+        setline(g, "Plan approved", "off")
+        self.refused("it can't be undone", "CP-002")
+        self.assertIn("CP-002: approve the plan", run(self.ws, "inbox").stdout)
+        ov.write_text(ov.read_text() + "\n- Plan approval: ask\n")
+        self.refused("Plan approved", "CP-001")
+
+    def test_a_start_at_build_proves_nothing_before_the_plan_approval(self):
+        f = self.item("fix-total", points=2, undo=True)
+        t = self.tree(f)
+        self.commit(t)
+        self.design(f, points=2)
+        setline(f, "Plan approved", "")
+        self.assertIn("Plan approved", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
+        self.assertFalse((f.parent / "CP-001-proof").exists())
+        setline(f, "Plan approved", APPROVED)
+        run(self.ws, "prove", "customer-portal", "CP-001")
+
+    def test_work_beyond_the_plan_needs_the_owners_words(self):
+        f, t, sha = self.built_item()
+        setline(f, "Beyond the plan", "also tags customers, not only orders")
+        self.refused("Beyond the plan")
+        self.assertIn("CP-001: approve the work beyond the plan", run(self.ws, "inbox").stdout)
+        setline(f, "Beyond the plan", 'also tags customers: "yes, do customers too", Khanh, 2026-12-22 15:00')
+        run(self.ws, "advance", "customer-portal", "CP-001")
 
     def test_points_21_is_split_first(self):
         f = self.item()
@@ -638,7 +778,7 @@ class Item(ItemHelpers, Base):
         run(self.ws, "prove", "customer-portal", "CP-001")
         self.assertIn("| tests/test_tags.py | assert style only | yes |", f.read_text())
 
-    def test_build_exit_needs_grades_rollback_schema_and_evals(self):
+    def test_build_exit_needs_grades_rollback_schema_evals_compare_and_cases(self):
         f = self.item()
         self.design(f, schema="yes", model="yes")
         run(self.ws, "advance", "customer-portal", "CP-001")
@@ -646,10 +786,12 @@ class Item(ItemHelpers, Base):
         sha = self.commit(t)
         run(self.ws, "prove", "customer-portal", "CP-001")
         self.review(f, sha)
+        setline(f, "Cases listed before the diff", "")
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
-        for need in ("Builder", "Rough version shown", "Rollback tried", "slice", "Old version wrote", "Evals", "Round"):
+        for need in ("Builder", "Rough version shown", "Rollback tried", "slice", "Old version wrote", "Evals", "Round", "Compared", "Cases listed before the diff"):
             self.assertIn(need, r)
         self.built(f, t)
+        setline(f, "Cases listed before the diff", "12 cases, written before the diff")
         add_rows(f, SLICE, ["2", "paging", "fail", "AC2 log"], ["3", "detail", "", ""])
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
         self.assertIn("slice 2: graded fail", r)
@@ -662,64 +804,225 @@ class Item(ItemHelpers, Base):
         setline(f, "Evals", "v3, pass 93% of 90%")
         self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
 
-    def test_review_other_vendor_panel_undo_view_and_separate_fix_pass(self):
-        f = self.item()
-        self.design(f, points=8, challenge=2)
-        run(self.ws, "advance", "customer-portal", "CP-001")
-        t = self.tree(f)
-        old = self.commit(t)
-        run(self.ws, "prove", "customer-portal", "CP-001")
-        self.built(f, t)
-        self.review(f, old, reviewers=(("Claude, Fable 5.2", "yes"),))
+    def test_one_attacker_from_another_vendor_and_the_panel_only_when_it_cannot_be_undone(self):
+        f, t, sha = self.built_item(points=8)
+        fill(f, "| Codex, gpt-6.3-astra | yes |", "| Claude, Fable 5.2 | yes |")
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
         self.assertIn("other vendor", r)
-        self.assertIn("panel", r)
-        add_rows(f, REV, ["Codex, gpt-6.3-astra", "no"], ["Claude, Opus 5.5", "yes"])
-        self.assertIn("a reviewer says it can't be undone", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+        self.assertNotIn("panel", r)
+        add_rows(f, REV, ["Codex, gpt-6.3-astra", "no"])
+        self.refused("a reviewer says it can't be undone")
         fill(f, "| Codex, gpt-6.3-astra | no |", "| Codex, gpt-6.3-astra | yes |")
-        add_rows(f, FIND, ["F1", "missing null check", "tags.ts:4", "yes", old, old], ["F2", "name", "tags.ts:9", "no", old, ""],
-                 ["F3", "race", "tags.ts:12", "", old, ""])
+        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        g, tg, sg = self.built_item("refund-cap", undo="no")
+        g.write_text(re.sub(r"^\| Claude, (Fable 5.2|Opus 5.5) \| no \|\n", "", g.read_text(), flags=re.M))
+        self.refused("panel of 3", "CP-002")
+
+    def test_hits_are_serious_or_minor_and_each_comes_with_a_failing_test(self):
+        f, t, old = self.built_item()
+        add_rows(f, FIND, ["F1", "missing null check", "tags.ts:4", "yes", "tests/test_tags.py::test_null", old, old],
+                 ["F2", "name", "tags.ts:9", "no", "tests/test_tags.py::test_name", old, ""],
+                 ["F3", "race", "tags.ts:12", "", "tests/test_tags.py::test_race", old, ""],
+                 ["F4", "label", "tags.ts:20", "no", "", old, ""])
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
         self.assertIn("F1: fixed on the commit it was found on", r)
-        self.assertIn("F3: blocking and not fixed", r)
+        self.assertIn("F3: serious and not fixed", r)
+        self.assertIn("F4: a hit comes with a failing test", r)
         self.assertNotIn("F2", r)
         new = self.commit(t)
-        self.assertIn("run prove again", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
         run(self.ws, "prove", "customer-portal", "CP-001")
-        fill(f, f"| yes | {old} | {old} |", f"| yes | {old} | {new} |")
-        fill(f, f"|  | {old} |  |", f"| yes | {old} | {new} |")
-        self.assertIn("commit reviewed", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
         setline(f, "Commit reviewed", new)
-        setline(f, "Round", "3")
-        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
-        self.assertIn("past 2 rounds", r)
-        self.assertIn("review went past 2 rounds", run(self.ws, "inbox").stdout)
-        setline(f, "Owner's call after round 2", "Khanh: one more round, then ship")
+        fill(f, f"| yes | tests/test_tags.py::test_null | {old} | {old} |", f"| yes | tests/test_tags.py::test_null | {old} | {new} |")
+        fill(f, "| label | tags.ts:20 | no |  |", "| label | tags.ts:20 | no | unslop lint on tags.ts |")
+        fill(f, "| race | tags.ts:12 |  |", "| race | tags.ts:12 | no |")
+        self.refused("F3 was serious: only the attacker sets it")
+        f.write_text(re.sub(r"^\| F3 \|.*\n", "", f.read_text(), flags=re.M))
+        self.refused("F3 was serious")
+        add_rows(f, FIND, ["F3", "race", "tags.ts:12", "yes", "tests/test_tags.py::test_race", old, new])
         self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
 
-    def test_small_item_needs_the_design_checks_at_build_but_no_summary_or_rough_version(self):
+    def test_a_serious_hit_open_after_round_2_waits_for_the_owner_even_with_both_switches_off(self):
+        setline(self.p / "overview.md", "Plan approval", OFF)
+        self.release_off()
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        add_rows(f, FIND, ["F1", "doubles rows for two addresses", "export.ts:8", "yes", "tests/test_export.py::test_two_addresses", sha, ""],
+                 ["F2", "slow on 1,000 rows", "export.ts:30", "yes", "tests/test_export.py::test_big", sha, ""])
+        self.refused("a serious hit is open after round 2: the owner decides")
+        self.assertIn("CP-001: a serious hit is open after round 2: decide", run(self.ws, "inbox").stdout)
+        setline(f, "Owner's call after round 2", "accept F1")
+        self.refused("the owner decides")
+        setline(f, "Owner's call after round 2", 'accept F1: "ship it, we fix it next week", Khanh, 2026-12-22 16:00')
+        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
+        self.assertIn("F2: serious and not fixed", r)
+        self.assertNotIn("F1: serious", r)
+        setline(f, "Owner's call after round 2", 'fix more: "one more round", Khanh, 2026-12-22 16:00')
+        setline(f, "Round", "3")
+        self.refused("F1: serious and not fixed")
+        fix = self.commit(t)
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        setline(f, "Commit reviewed", fix)
+        f.write_text(re.sub(rf"\| {sha} \|  \|$", f"| {sha} | {fix} |", f.read_text(), flags=re.M))
+        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        g, tg, sg = self.built_item("export-csv")
+        setline(g, "Round", "4")
+        setline(g, "Owner's call after round 2", 'fix more: "one more round", Khanh, 2026-12-22 16:00')
+        self.refused("past 3 rounds", "CP-002")
+        setline(g, "Owner's call after round 2", '"stop", Khanh, 2026-12-22 17:00')
+        self.refused("run stop", "CP-002")
+        setline(g, "Owner's call after round 2", 'cut the scope: "drop the PDF part", Khanh, 2026-12-22 17:00')
+        self.refused("run send-back", "CP-002")
+
+    def test_two_builds_when_it_cannot_be_undone_or_the_right_answer_is_unclear(self):
+        f, t, sha = self.built_item(unclear="yes")
+        s = t.parent / (t.name + "-second")
+        second = self.branch(s)
+        setline(f, "Second build", "")
+        self.refused("Second build")
+        setline(f, "Second build", f"Claude, Opus 5.5, {second}, {self.head(s)}")
+        self.refused("another vendor than the builder")
+        setline(f, "Second build", f"Codex, gpt-6.3-astra, {second}, 0123456789ab")
+        self.refused("not in the worktree's repository")
+        setline(f, "Second build", f"Codex, gpt-6.3-astra, {second}, {self.head(s)}")
+        git_in(t, "merge", "-q", "--no-edit", second)
+        self.refused("not blind to each other")
+        git_in(t, "reset", "-q", "--hard", sha)
+        git_in(self.repo(), "worktree", "remove", "--force", str(s))
+        git_in(t, "checkout", "-q", second)
+        self.assertIn("second build's branch", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
+        git_in(t, "checkout", "-q", "feat/CP-001-bulk-tags")
+        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        self.merge_rules()
+        setline(f, "Pull request", "https://github.com/example/customer-portal/pull/1")
+        git_in(t, "checkout", "-q", second)
+        self.assertIn("second build's branch", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
+
+    def test_compare_explains_every_difference(self):
+        f, t, sha = self.built_item()
+        setline(f, "Compared", "")
+        self.refused("Compared")
+        setline(f, "Compared", "20 masked real orders through main and the branch")
+        add_rows(f, DIFF, ["tag order", "new", "", ""], ["empty list text", "new", "intended", ""], ["total row", "new", "fixed", "pending"])
+        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
+        for d in ("tag order", "empty list text", "total row"):
+            self.assertIn(f"difference '{d}': unexplained", r)
+        fix = self.commit(t)
+        f.write_text(f.read_text().replace("| tag order | new |  |  |", "| tag order | new | intended | plan: newest tag first |")
+                     .replace("| intended |  |", "| intended | owner answer: say 'No orders yet' |").replace("| fixed | pending |", f"| fixed | {fix} |"))
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        setline(f, "Commit reviewed", fix)
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        g, tg, sg = self.built_item("new-report", unclear="yes")
+        setline(g, "Compared", "nothing to compare: there is no old version of this report, it is new")
+        self.refused("two builds always compare", "CP-002")
+        h, th, sh = self.built_item("other-report")
+        setline(h, "Compared", "nothing to compare")
+        self.refused("no old version and the reason", "CP-003")
+        setline(h, "Compared", "nothing to compare: one build and no old version, the report page is new")
+        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-003").stdout)
+
+    def test_a_bug_fix_test_fails_on_the_commit_before_the_fix(self):
+        f = self.item("fix-total", points=2, undo=True)
+        t = self.tree(f)
+        self.design(f, points=2)
+        cmd = f'"{sys.executable}" -I tests/test_bug.py'
+        git_in(t, "checkout", "-q", "-b", "fix/CP-001-fix-total")
+        sha = self.commit(t, files={"tests/test_bug.py": BUG, "fixed.txt": "x"})
+        self.assertIn("is a fix", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
+        setline(f, "Bug fix test", cmd)
+        out = run(self.ws, "prove", "customer-portal", "CP-001").stdout
+        self.assertIn("failed on the commit before the fix", out)
+        log = (f.parent / "CP-001-proof" / "bug-fix-test.log").read_text()
+        self.assertIn(f"Commit: {sha}", log)
+        self.assertIn(f"Commit before the fix: {self.live}", log)
+        self.assertIn("Exit code before the fix: 1", log)
+        self.assertNotIn("spiral-bug-", subprocess.run(["git", "worktree", "list"], cwd=t, capture_output=True, text=True).stdout)
+        self.built(f, t)
+        self.review(f, sha)
+        self.refused("Failed because of the bug")
+        setline(f, "Failed because of the bug", "no, it failed on an import")
+        self.refused("Failed because of the bug")
+        setline(f, "Failed because of the bug", "yes, the total was 0 before the fix (Codex, round 1)")
+        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        g = self.item("fix-label", points=1, undo=True)
+        tg = self.tree(g)
+        self.design(g, points=1)
+        setline(g, "Bug fix test", cmd)
+        self.commit(tg, files={"tests/test_bug.py": BUG})
+        (self.repo() / "fixed.txt").write_text("already there")
+        git_in(self.repo(), "add", ".")
+        git_in(self.repo(), "commit", "-q", "-m", "fixed before")
+        git_in(tg, "rebase", "-q", "main")
+        r = run(self.ws, "prove", "customer-portal", "CP-002", ok=False).stdout
+        self.assertIn("did not fail on the commit before the fix", r)
+        self.assertNotIn("spiral-bug-", subprocess.run(["git", "worktree", "list"], cwd=tg, capture_output=True, text=True).stdout)
+
+    def test_prove_runs_the_check_command_and_refuses_on_failure(self):
+        f = self.item()
+        self.design(f)
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        t = self.tree(f)
+        setline(self.p / "overview.md", "Check command", "")
+        self.commit(t)
+        self.assertIn("Check command", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
+        setline(self.p / "overview.md", "Check command", f'"{sys.executable}" -I check.py')
+        sha = self.commit(t, files={"checkfail.txt": "lint"})
+        self.assertIn("check command failed", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
+        self.assertIn("Exit code: 1", (f.parent / "CP-001-proof" / "check.log").read_text())
+        self.built(f, t)
+        self.review(f, sha)
+        self.refused("check command")
+        git_in(t, "rm", "-q", "checkfail.txt")
+        sha = self.commit(t)
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        setline(f, "Commit reviewed", sha)
+        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+
+    def test_prove_keeps_what_others_wrote_while_it_ran(self):
+        f = self.item()
+        self.design(f)
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        t = self.tree(f)
+        sep = "|-----|------|-------|-------|--------|-------|"
+        hook = (f"\nimport pathlib\np = pathlib.Path(r'{f}')\nx = p.read_text()\n"
+                f"p.write_text(x.replace('{sep}', '{sep}\\n| 1 | bridge | Codex | gpt-6.3-astra | high | 3 |', 1)) if 'bridge' not in x else None\n")
+        self.commit(t, files={"accept.py": ACCEPT.replace("sys.exit(", hook + "sys.exit(", 1)})
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        text = f.read_text()
+        self.assertIn("| 1 | bridge | Codex | gpt-6.3-astra | high | 3 |", text)
+        self.assertRegex(text, r"\| AC2 \| Given tags[^\n]*\| pass \|")
+
+    def test_small_item_needs_the_design_checks_and_the_plan_approval_at_build_but_no_sharpened_request_or_rough_version(self):
         f = self.item("fix-total", points=2, undo=True)
         t = self.tree(f)
         sha = self.commit(t)
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
         self.assertIn("acceptance criteria", r)
+        self.assertIn("Plan approved", r)
         self.design(f, points=2)
-        setline(f, "Summary posted to the owner", "")
+        setline(f, "Sharpened request", "")
         run(self.ws, "prove", "customer-portal", "CP-001")
         self.built(f, t)
         setline(f, "Rough version shown to the owner", "")
         self.review(f, sha)
         self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
 
-    def test_small_item_that_cannot_be_undone_still_needs_the_challenge(self):
+    def test_small_item_that_turns_out_it_cannot_be_undone_needs_the_challenge_two_builds_and_the_panel_and_can_go_back_to_design(self):
         f = self.item("refund-cap", points=2, undo=True)
         t = self.tree(f)
         sha = self.commit(t)
         self.design(f, points=2, undo="no")
         run(self.ws, "prove", "customer-portal", "CP-001")
         self.built(f, t)
-        self.review(f, sha, reviewers=(("Codex, gpt-6.3-astra", "no"), ("Claude, Fable 5.2", "no"), ("Claude, Opus 5.5", "no")))
-        self.assertIn("challenge", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
+        self.review(f, sha)
+        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
+        for need in ("challenge", "Second build", "panel of 3"):
+            self.assertIn(need, r)
+        self.assertIn("build -> design", run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", "it", "moves", "money").stdout)
+        text = f.read_text()
+        self.assertIn("- Stage: design", text)
+        self.assertRegex(text, r"- Sent back: build -> design, Bridge, \d{4}-\d\d-\d\d: it moves money")
+        self.assertRegex(text, r"- Plan approved \([^)]*\):\n")
 
     def test_stop_an_item_at_design_or_build_only(self):
         f = self.item()
@@ -735,93 +1038,348 @@ class Item(ItemHelpers, Base):
         self.assertIn("at ship", run(self.ws, "stop", "customer-portal", "CP-002", "Khanh", "late", ok=False).stdout)
 
 
+class SendBack(ItemHelpers, Base):
+    def test_send_back_from_ship_before_a_deploy_and_from_build_clears_the_proof(self):
+        f = self.item()
+        self.ready_to_ship(f)
+        self.assertIn("who and why", run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", ok=False).stdout)
+        run(self.ws, "go", "customer-portal", "Khanh")
+        self.assertIn("D1 waits to deploy CP-001", run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", "a", "fix", ok=False).stdout)
+        self.row("D1", values="none", result="not deployed")
+        self.assertIn("ship -> build", run(self.ws, "send-back", "customer-portal", "CP-001", "DevOps", "backup", "missing").stdout)
+        text = f.read_text()
+        self.assertIn("| AC2 | Given tags, When the API is called, Then it returns them | output | CP-001-proof/AC2.log |  |  |", text)
+        self.assertNotIn("| Codex, gpt-6.3-astra | yes |", text)
+        for label in ("Commit reviewed", "Cases listed before the diff", "Compared", "Safety check", "Round", "Secret scan"):
+            self.assertRegex(text, rf"- {label}[^:\n]*:\n")
+        self.assertIn(APPROVED, text)
+        self.assertRegex(text, r"- Sent back: ship -> build, DevOps, \d{4}-\d\d-\d\d: backup missing")
+        self.refused("no passing run")
+        self.assertIn("build -> design", run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", "new", "plan").stdout)
+        self.assertRegex(f.read_text(), r"- Plan approved \([^)]*\):\n")
+        self.assertIn("send-back works at build and ship", run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", "x", ok=False).stdout)
+        g = self.item("other-tags")
+        tg = self.ready_to_ship(g)
+        run(self.ws, "go", "customer-portal", "Khanh")
+        self.shipped(g, tg, "D2")
+        self.assertIn("deployed in D2: roll it back instead", run(self.ws, "send-back", "customer-portal", "CP-002", "Bridge", "x", ok=False).stdout)
+
+    def test_devops_not_safe_sends_the_item_back_to_build(self):
+        f = self.item()
+        t = self.ready_to_ship(f, safe=False)
+        sha = self.head(t)
+        self.assertIn("No item waits for a go", run(self.ws, "go", "customer-portal", "Khanh", ok=False).stdout)
+        self.assertNotIn("say go", run(self.ws, "inbox").stdout)
+        self.safe(f, "0123456789ab")
+        self.assertIn("No item waits for a go", run(self.ws, "go", "customer-portal", "Khanh", ok=False).stdout)
+        self.safe(f, sha, verdict="not safe")
+        out = run(self.ws, "advance", "customer-portal", "CP-001").stdout
+        self.assertIn("ship -> build", out)
+        self.assertIn("not safe", out)
+        self.assertIn("- Stage: build", f.read_text())
+        self.assertRegex(f.read_text(), r"- Safety check \([^)]*\):\n")
+
+    def test_a_serious_hit_after_round_2_goes_back_to_design_only_on_the_owners_cut(self):
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        add_rows(f, FIND, ["F1", "doubles rows", "export.ts:8", "yes", "tests/test_export.py::test_two", sha, ""])
+        self.assertIn("the owner decides first", run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", "redo", ok=False).stdout)
+        setline(f, "Owner's call after round 2", 'cut the scope: "drop the PDF part", Khanh, 2026-12-22 17:00')
+        self.assertIn("build -> design", run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", "owner", "cut", "the", "scope").stdout)
+        self.assertNotIn("| F1 |", f.read_text())
+
+
 class Ship(ItemHelpers, Base):
     def test_inbox_names_items_that_cannot_be_undone_when_only_they_wait(self):
         self.ready_to_ship(self.item("refund-cap"), undo="no")
         self.assertIn("customer-portal: say go to deploy naming each, as they can't be undone: CP-001", run(self.ws, "inbox").stdout)
 
-    def test_go_is_the_owners_per_product_and_names_items_that_cannot_be_undone(self):
+    def test_go_names_the_items_and_their_commits_and_items_that_cannot_be_undone(self):
         a = self.item("bulk-tags")
         ta = self.ready_to_ship(a)
         b = self.item("refund-cap")
-        self.ready_to_ship(b, undo="no")
+        tb = self.ready_to_ship(b, undo="no")
         inbox = run(self.ws, "inbox").stdout
         self.assertIn("customer-portal: say go to deploy CP-001; can't be undone, name each in the go: CP-002  (products/customer-portal/deploys.md)", inbox)
         self.assertEqual(inbox.count("say go"), 1)
         self.assertIn("product owner", run(self.ws, "go", "customer-portal", "Lan", ok=False).stdout)
         self.assertIn("CP-009", run(self.ws, "go", "customer-portal", "Khanh", "CP-009", ok=False).stdout)
-        out = run(self.ws, "go", "customer-portal", "Khanh").stdout
-        self.assertIn("D1", out)
+        self.assertIn("D1", run(self.ws, "go", "customer-portal", "Khanh").stdout)
         rows = (self.p / "deploys.md").read_text()
-        self.assertRegex(rows, r"\| D1 \| production \| Khanh \| \d{4}-\d\d-\d\d \d\d:\d\d \| CP-001 \|  \|")
+        self.assertRegex(rows, rf"\| D1 \| production \| Khanh \| \d{{4}}-\d\d-\d\d \d\d:\d\d \| CP-001 {self.head(ta)} \|  \|")
         self.assertNotIn("CP-002", rows)
         self.assertIn("CP-002", run(self.ws, "inbox").stdout)
         self.assertNotIn("CP-001", run(self.ws, "inbox").stdout)
         self.assertIn("CP-001 is not waiting for a go", run(self.ws, "go", "customer-portal", "Khanh", "CP-001", ok=False).stdout)
         run(self.ws, "go", "customer-portal", "Khanh", "CP-002")
-        self.assertIn("| D2 | production | Khanh |", (self.p / "deploys.md").read_text())
-        self.assertRegex((self.p / "deploys.md").read_text(), r"\| CP-002 \| CP-002 \|")
+        self.assertRegex((self.p / "deploys.md").read_text(), rf"\| D2 \| production \| Khanh \| [^|]+ \| CP-002 {self.head(tb)} \| CP-002 \|")
         run(self.ws, "check")
 
-    def test_ship_exit_needs_the_deploy_values_points_and_lesson(self):
+    def test_ship_exit_needs_the_checked_deploy_values_points_and_lesson(self):
         f = self.item()
         t = self.ready_to_ship(f)
-        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
-        self.assertIn("no go yet", r)
+        self.refused("no go yet")
         run(self.ws, "go", "customer-portal", "Khanh")
         r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
-        for need in ("D1", "Commit", "Seen after deploy", "Actual points", "Lesson"):
+        for need in ("D1", "Commit", "Checked at", "Seen after deploy", "Actual points", "Lesson"):
             self.assertIn(need, r)
-        self.deploy("D1", self.head(t))
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1", values="1 order tagged")
         fill(f, "| at least 1 |  |  |", "| at least 1 | 4 on 2026-12-23 | yes |")
         setline(f, "Actual points", "5")
         setline(f, "Lesson", "none")
+        self.refused("Values seen needs the time they were read")
+        self.row("D1", values="1 order tagged, read 2020-01-01 10:00")
+        self.refused("Values seen needs the time they were read")
+        self.row("D1")
         self.assertIn("ship -> done", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
         run(self.ws, "board")
         self.assertNotIn("CP-001", (self.p / "backlog.md").read_text())
 
-    def test_rollback_returns_the_item_to_build(self):
+    def test_a_release_carries_exactly_the_approved_items(self):
+        a, b, c = self.item("bulk-tags"), self.item("other-tags"), self.item("stray")
+        ta, tb = self.ready_to_ship(a), self.ready_to_ship(b)
+        tc = self.ready_to_ship(c, safe=False)
+        out = run(self.ws, "go", "customer-portal", "Khanh").stdout
+        self.assertIn("CP-003 not covered: no safety check from DevOps on its commit", out)
+        self.assertIn("no earlier deploy at production", self.can_deploy("D1", ok=False).stdout)
+        self.merge(ta)
+        self.assertIn("differs from the approved items", self.can_deploy("D1", self.live, ok=False).stdout)
+        self.merge(tb, how="merge")
+        self.merge(tc)
+        self.assertIn("holds changes from outside the approved items", self.can_deploy("D1", self.live, ok=False).stdout)
+        git_in(self.repo(), "revert", "--no-edit", "HEAD")
+        (self.repo() / "notes.txt").write_text("not in any item")
+        git_in(self.repo(), "add", ".")
+        git_in(self.repo(), "commit", "-q", "-m", "a stray file")
+        self.assertIn("holds changes from outside the approved items", self.can_deploy("D1", self.live, ok=False).stdout)
+        git_in(self.repo(), "reset", "-q", "--hard", "HEAD~1")
+        self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
+        self.assertRegex((self.p / "deploys.md").read_text(), rf"\| D1 \|[^\n]*\| {self.head(self.repo())} \| \d{{4}}-\d\d-\d\d \d\d:\d\d \|")
+        a2 = self.item("next-tags")
+        t2 = self.ready_to_ship(a2)
+        self.row("D1")
+        run(self.ws, "go", "customer-portal", "Khanh")
+        self.merge(t2)
+        (self.repo() / "notes.txt").write_text("left over")
+        self.assertIn("uncommitted", self.can_deploy("D2", ok=False).stdout)
+        (self.repo() / "notes.txt").unlink()
+        self.assertIn("yes: deploy", self.can_deploy("D2").stdout)
+
+    def test_can_deploy_runs_the_check_command_on_the_merged_commit_and_needs_devops_safe(self):
+        a, b = self.item("one-clash"), self.item("two-clash")
+        ta, tb = self.ready_to_ship(a), self.ready_to_ship(b)
+        run(self.ws, "go", "customer-portal", "Khanh")
+        self.merge(ta)
+        self.merge(tb)
+        r = self.can_deploy("D1", self.live, ok=False).stdout
+        self.assertIn("the check command failed", r)
+        self.assertNotIn("outside the approved items", r)
+        setline(a, "Safety check", "")
+        self.assertIn("CP-001: DevOps has not said safe", self.can_deploy("D1", self.live, ok=False).stdout)
+
+    def test_production_waits_until_every_staging_value_is_as_expected(self):
+        setline(self.p / "overview.md", "Release stages", "staging, production")
         f = self.item()
         t = self.ready_to_ship(f)
-        run(self.ws, "go", "customer-portal", "Khanh")
-        self.deploy("D1", self.head(t), values="0 orders tagged", result="rolled back, 2026-12-23")
-        self.assertIn("ship -> build", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
-        self.assertIn("- Stage: build", f.read_text())
-        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
-        self.assertIn("rolled back in D1", r)
-        self.assertIn("Lesson", r)
-        sha = self.commit(t, files={"tests/test_zero.py": "def test_zero_tagged():\n    pass\n"})
-        run(self.ws, "prove", "customer-portal", "CP-001")
-        setline(f, "Commit reviewed", sha)
-        setline(f, "Lesson", "tests/test_zero.py::test_zero_tagged")
-        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
-        self.assertIn("say go to deploy CP-001", run(self.ws, "inbox").stdout)
+        run(self.ws, "go", "customer-portal", "Khanh", "staging")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        self.assertIn("D1 (staging) is not complete", self.can_deploy("D2", self.live, ok=False).stdout)
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | no |")
+        self.assertIn("D1 (staging) is not complete", self.can_deploy("D2", self.live, ok=False).stdout)
+        fill(f, "| at least 1 | 4 | no |", "| at least 1 | 4 | yes |")
+        self.can_deploy("D2", self.live)
 
-    def test_each_release_stage_gets_its_own_go(self):
+    def test_one_release_approval_covers_staging_then_production(self):
         setline(self.p / "overview.md", "Release stages", "staging, production")
         f = self.item()
         t = self.ready_to_ship(f)
         self.assertIn("name the stage", run(self.ws, "go", "customer-portal", "Khanh", ok=False).stdout)
         self.assertIn("production: not before staging", run(self.ws, "go", "customer-portal", "Khanh", "production", ok=False).stdout)
-        run(self.ws, "go", "customer-portal", "Khanh", "staging")
-        self.deploy("D1", self.head(t))
-        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        out = run(self.ws, "go", "customer-portal", "Khanh", "staging").stdout
+        self.assertIn("D1", out)
+        self.assertIn("D2", out)
+        rows = (self.p / "deploys.md").read_text()
+        self.assertIn("| D1 | staging | Khanh |", rows)
+        self.assertIn("| D2 | production | Khanh |", rows)
+        self.assertNotIn("say go", run(self.ws, "inbox").stdout)
+        self.merge(t)
+        self.assertIn("D1 (staging) is not complete", self.can_deploy("D2", self.live, ok=False).stdout)
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 0 | no |")
+        self.assertIn("D1 (staging) is not complete", self.can_deploy("D2", self.live, ok=False).stdout)
+        fill(f, "| at least 1 | 0 | no |", "| at least 1 | 4 | yes |")
+        (self.repo() / "notes.txt").write_text("x")
+        git_in(self.repo(), "add", ".")
+        git_in(self.repo(), "commit", "-q", "-m", "later")
+        self.assertIn("production gets the build that passed staging", self.can_deploy("D2", self.live, ok=False).stdout)
+        git_in(self.repo(), "reset", "-q", "--hard", "HEAD~1")
+        self.can_deploy("D2", self.live)
+        self.row("D2")
         setline(f, "Actual points", "5")
         setline(f, "Lesson", "none")
-        self.assertIn("production", run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout)
-        self.assertIn("say go to deploy (production) CP-001", run(self.ws, "inbox").stdout)
-        run(self.ws, "go", "customer-portal", "Khanh", "production")
-        self.deploy("D2", self.head(t))
         self.assertIn("ship -> done", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
 
-    def test_release_stages_in_prose_are_refused_not_ignored(self):
+    def test_other_stage_lists_keep_one_approval_per_stage(self):
+        for n, stages in enumerate(("team, everyone", "staging, canary, production")):
+            setline(self.p / "overview.md", "Release stages", stages)
+            self.ready_to_ship(self.item(f"tags-{n}"))
+            run(self.ws, "go", "customer-portal", "Khanh", stages.split(", ")[0])
+            self.assertEqual(len(re.findall(r"^\| D\d+ \|", (self.p / "deploys.md").read_text(), re.M)), n + 1, stages)
+
+    def test_rollback_returns_the_item_to_build_and_clears_its_review_approvals_evals_and_values(self):
+        f = self.item()
+        t = self.ready_to_ship(f)
+        setline(f, "Evals", "v3, 40 of 40 pass")
+        run(self.ws, "go", "customer-portal", "Khanh")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 0 | no |")
+        self.row("D1", values=f"0 orders tagged, read {later()}", result=f"rolled back {later(3)}")
+        self.assertIn("ship -> build", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        text = f.read_text()
+        self.assertIn("- Stage: build", text)
+        self.assertNotIn("| Codex, gpt-6.3-astra | yes |", text)
+        self.assertRegex(text, r"- Evals \([^)]*\):\n")
+        self.assertIn("| at least 1 |  |  |", text)
+        self.assertRegex(text, r"- Safety check \([^)]*\):\n")
+        r = run(self.ws, "advance", "customer-portal", "CP-001", ok=False).stdout
+        self.assertIn("rolled back in D1", r)
+        self.assertIn("Lesson", r)
+        sha = self.commit(t, files={"tests/test_zero.py": "def test_zero_tagged():\n    pass\n"})
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        self.review(f, sha)
+        setline(f, "Round", "1")
+        setline(f, "Compared", "20 masked real orders again: the zero case now tags")
+        setline(f, "Lesson", "tests/test_zero.py::test_zero_tagged")
+        self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        self.safe(f, sha)
+        self.assertIn("say go to deploy CP-001", run(self.ws, "inbox").stdout)
+
+    def test_not_deployed_closes_the_row_and_the_items_get_a_new_go(self):
+        setline(self.p / "overview.md", "Release stages", "staging, production")
+        f = self.item()
+        t = self.ready_to_ship(f)
+        run(self.ws, "go", "customer-portal", "Khanh", "staging")
+        self.row("D1", values="none", result="not deployed: the host was down")
+        run(self.ws, "check")
+        self.assertIn("D1 is closed", self.can_deploy("D1", self.live, ok=False).stdout)
+        self.assertIn("was cancelled", self.can_deploy("D2", self.live, ok=False).stdout)
+        self.assertIn("say go to deploy (staging) CP-001", run(self.ws, "inbox").stdout)
+        self.assertIn("D3", run(self.ws, "go", "customer-portal", "Khanh", "staging").stdout)
+        self.merge(t)
+        self.can_deploy("D3", self.live)
+        self.row("D3")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.can_deploy("D4", self.live)
+        self.row("D4")
+        setline(f, "Actual points", "5")
+        setline(f, "Lesson", "none")
+        self.assertIn("ship -> done", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        d = self.p / "deploys.md"
+        d.write_text(d.read_text().replace("not deployed: the host was down", "maybe"))
+        self.assertIn("Result must be ok, rolled back or not deployed", run(self.ws, "check", ok=False).stdout)
+
+    def test_release_stages_in_prose_or_production_first_are_refused_not_ignored(self):
         setline(self.p / "overview.md", "Release stages", "stage 1 team, then stage 4 everyone. Money changes also go through stage 2.")
         self.ready_to_ship(self.item())
         self.assertIn("Release stages", run(self.ws, "go", "customer-portal", "Khanh", ok=False).stdout)
+        setline(self.p / "overview.md", "Release stages", "production, staging")
+        self.assertIn("staging comes before production", run(self.ws, "go", "customer-portal", "Khanh", "staging", ok=False).stdout)
+
+
+class Switches(ItemHelpers, Base):
+    def test_release_approval_off_needs_the_owners_words_a_check_command_staging_and_nothing_that_asks(self):
+        self.ready_to_ship(self.item())
+        ov = self.p / "overview.md"
+        self.assertIn("Release approval is ask", run(self.ws, "go", "customer-portal", "off", ok=False).stdout)
+        setline(ov, "Release stages", "staging, production")
+        for bad in ("off", "off, Khanh, 2026-12-20", 'off: "no need", Lan, 2026-12-20'):
+            setline(ov, "Release approval", bad)
+            self.assertIn("Release approval is ask", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
+        setline(ov, "Release approval", OFF)
+        setline(ov, "Release stages", "production")
+        self.assertIn("no staging stage", run(self.ws, "go", "customer-portal", "off", ok=False).stdout)
+        setline(ov, "Release stages", "staging, production")
+        setline(ov, "Check command", "")
+        self.assertIn("no Check command", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
+        setline(ov, "Check command", f'"{sys.executable}" -I check.py')
+        setline(ov, "What needs a person's sign-off", "releasing to production")
+        self.assertIn("names releasing or deploying", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
+        self.assertIn("say go", run(self.ws, "inbox").stdout)
+        setline(ov, "What needs a person's sign-off", "spending money")
+        self.assertNotIn("say go", run(self.ws, "inbox").stdout)
+        self.assertIn("D1", run(self.ws, "go", "customer-portal", "off", "staging").stdout)
+        self.assertIn("| D1 | staging | off |", (self.p / "deploys.md").read_text())
+        self.assertIn("| D2 | production | off |", (self.p / "deploys.md").read_text())
+        self.assertIn("only items that can be undone", run(self.ws, "go", "customer-portal", "off", "staging", "CP-001", ok=False).stdout)
+
+    def test_with_release_approval_off_the_owner_is_still_asked_for_what_always_asks(self):
+        self.release_off()
+        setline(self.p / "overview.md", "Effort budget per item", "1")
+        a, b, c, d = self.item("refund-cap"), self.item("over-budget"), self.item("beyond"), self.item("question")
+        self.ready_to_ship(a, undo="no")
+        for g in (b, c, d):
+            self.ready_to_ship(g)
+        add_rows(b, "## Effort log", ["1", "build", "Claude", "Opus 5.5", "high", "3"])
+        setline(b, "Over budget?", "yes, Khanh, 2026-12-22")
+        setline(c, "Beyond the plan", 'also customers: "yes", Khanh, 2026-12-22 15:00')
+        add_rows(d, Q, ["Net or gross?", ""])
+        r = run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout
+        for why in ("CP-001 not covered: it can't be undone", "CP-002 not covered: the effort budget is over",
+                    "CP-003 not covered: the work goes beyond the plan", "CP-004 not covered: an owner question is open"):
+            self.assertIn(why, r)
+        inbox = run(self.ws, "inbox").stdout
+        self.assertIn("say go", inbox)
+        for i in ("CP-001", "CP-002", "CP-003", "CP-004"):
+            self.assertIn(i, inbox)
+
+    def test_an_accepted_serious_hit_needs_the_owners_go_even_with_release_approval_off(self):
+        self.release_off()
+        f = self.item()
+        self.ready_to_ship(f)
+        add_rows(f, FIND, ["F1", "doubles rows", "export.ts:8", "yes", "tests/test_export.py::test_two", "abc1234", ""])
+        setline(f, "Owner's call after round 2", 'accept F1: "ship it", Khanh, 2026-12-22 16:00')
+        self.assertIn("CP-001 not covered: a serious hit was accepted", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
+        self.assertIn("say go to deploy (staging) CP-001", run(self.ws, "inbox").stdout)
+
+    def test_a_rollback_or_incident_turns_release_approval_back_on_and_cancels_waiting_deploys(self):
+        self.release_off()
+        f = self.item()
+        t = self.ready_to_ship(f)
+        run(self.ws, "go", "customer-portal", "off", "staging")
+        run(self.ws, "new-incident", "customer-portal", "login-loop")
+        inc = first(self.p / "incidents")
+        self.merge(t)
+        self.assertIn("D1 was cancelled by incident CP-INC-001", self.can_deploy("D1", self.live, ok=False).stdout)
+        self.assertIn("incident CP-INC-001", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
+        self.assertIn("say go to deploy (staging) CP-001", run(self.ws, "inbox").stdout)
+        setline(inc, "Status", "closed")
+        setline(inc, "Reproduced", "tests/test_login.py::test_loop")
+        self.assertIn("came after release approval was turned off", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
+        self.row("D1", values="none", result="not deployed, cancelled by the incident")
+        self.row("D2", values="none", result="not deployed, cancelled by the incident")
+        setline(inc, "Lead", f"Khanh            Declared at: {later(-10)}")
+        setline(self.p / "overview.md", "Release approval", f'off: "turn it off again", Khanh, {later(-5)}')
+        self.assertIn("D3", run(self.ws, "go", "customer-portal", "off", "staging").stdout)
+        self.can_deploy("D3", self.live)
+        self.row("D3", values=f"0 orders tagged, read {later(6)}", result=f"rolled back {later(7)}")
+        self.assertIn("rollback in D3", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
+
+    def test_a_switch_line_said_twice_is_unclear_so_it_asks(self):
+        ov = self.p / "overview.md"
+        self.release_off()
+        ov.write_text(ov.read_text() + "\n- Release approval: ask\n")
+        self.ready_to_ship(self.item())
+        self.assertIn("Release approval is ask", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
 
 
 class CanMerge(ItemHelpers, Base):
-    def test_agents_merge_only_what_the_overview_allows(self):
+    def test_agents_merge_only_what_the_overview_allows_with_the_check_command_and_green_ci(self):
         f = self.item()
         self.ready_to_ship(f)
         r = run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout
@@ -829,7 +1387,14 @@ class CanMerge(ItemHelpers, Base):
         self.assertIn("Merging deploys by itself", r)
         self.merge_rules(deploys="yes")
         self.assertIn("deploys", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
+        self.merge_rules(ci="fail")
+        self.assertIn("CI", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
+        (self.tmp / "ci.txt").unlink()
+        self.assertIn("CI", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
         self.merge_rules()
+        setline(f, "Pull request", "")
+        self.assertIn("Pull request", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
+        setline(f, "Pull request", "https://github.com/example/customer-portal/pull/1")
         self.assertIn("yes: agents may merge CP-001", run(self.ws, "can-merge", "customer-portal", "CP-001").stdout)
         setline(self.p / "overview.md", "What agents may do alone", "open PRs (never merge)")
         r = run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout
@@ -838,6 +1403,9 @@ class CanMerge(ItemHelpers, Base):
         setline(self.p / "overview.md", "What agents may do alone", "open PRs")
         setline(self.p / "overview.md", "Acceptance test command", "")
         self.assertIn("Acceptance test command", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
+        setline(self.p / "overview.md", "Acceptance test command", f'"{sys.executable}" -I accept.py')
+        setline(self.p / "overview.md", "Check command", "")
+        self.assertIn("Check command", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
 
     def test_refused_before_ship_and_when_the_build_checks_fail(self):
         self.merge_rules()
@@ -847,16 +1415,35 @@ class CanMerge(ItemHelpers, Base):
         self.commit(t)
         self.assertIn("run prove again", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
 
-    def test_an_item_that_cannot_be_undone_waits_for_the_owner_to_name_it(self):
+    def test_an_item_that_cannot_be_undone_merges_only_after_the_approval_names_it(self):
         self.merge_rules()
         f = self.item("refund-cap")
         self.ready_to_ship(f, undo="no")
         self.assertIn("name it in a go", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
-        a = self.item("bulk-tags")
-        self.ready_to_ship(a)
+        self.ready_to_ship(self.item("bulk-tags"))
         run(self.ws, "go", "customer-portal", "Khanh")
         self.assertIn("name it in a go", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
         run(self.ws, "go", "customer-portal", "Khanh", "CP-001")
+        self.assertIn("yes: agents may merge CP-001", run(self.ws, "can-merge", "customer-portal", "CP-001").stdout)
+        setline(self.p / "overview.md", "What needs a person's sign-off", "merging")
+        self.assertIn("a person merges", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
+
+    def test_a_deleted_obsolete_test_with_the_reviewers_yes_does_not_block(self):
+        self.merge_rules()
+        f = self.item()
+        self.design(f)
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        t = self.tree(f)
+        git_in(t, "rm", "-q", "tests/test_tags.py")
+        sha = self.commit(t)
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        self.assertIn("| tests/test_tags.py |  |  | deleted |", f.read_text())
+        self.built(f, t)
+        self.review(f, sha)
+        self.refused("tests/test_tags.py")
+        fill(f, "| tests/test_tags.py |  |  | deleted |", "| tests/test_tags.py | the old list it tested is gone | yes | deleted |")
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        setline(f, "Pull request", "https://github.com/example/customer-portal/pull/1")
         self.assertIn("yes: agents may merge CP-001", run(self.ws, "can-merge", "customer-portal", "CP-001").stdout)
 
     def test_a_rollback_or_incident_without_its_failing_case_blocks_merges(self):
@@ -864,13 +1451,12 @@ class CanMerge(ItemHelpers, Base):
         a = self.item("bulk-tags")
         t = self.ready_to_ship(a)
         run(self.ws, "go", "customer-portal", "Khanh")
-        d = self.p / "deploys.md"
-        d.write_text(re.sub(r"^(\| D1 \|(?:[^|]*\|){5}).*$", lambda m: m.group(1) + f" {self.head(t)} | 0 | rolled back |", d.read_text(), flags=re.M))
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1", values=f"0, read {later()}", result=f"rolled back {later(3)}")
         run(self.ws, "advance", "customer-portal", "CP-001")
-        b = self.item("other-tags")
-        self.ready_to_ship(b)
-        r = run(self.ws, "can-merge", "customer-portal", "CP-002", ok=False).stdout
-        self.assertIn("CP-001 was rolled back in D1", r)
+        self.ready_to_ship(self.item("other-tags"))
+        self.assertIn("CP-001 was rolled back in D1", run(self.ws, "can-merge", "customer-portal", "CP-002", ok=False).stdout)
         setline(a, "Lesson", "tests/test_tags.py::test_empty_list")
         run(self.ws, "can-merge", "customer-portal", "CP-002")
         run(self.ws, "new-incident", "customer-portal", "login-loop")
@@ -883,6 +1469,71 @@ class CanMerge(ItemHelpers, Base):
         fill(c / "cycle.md", "- Stage: plan", "- Stage: review")
         fill(c / "release.md", "- Released to everyone / rolled back (incident ID):", "- Released to everyone / rolled back (incident ID): rolled back")
         self.assertIn("CP-C001", run(self.ws, "can-merge", "customer-portal", "CP-002", ok=False).stdout)
+
+
+class Brief(ItemHelpers, Base):
+    def brief(self, *args, ok=True):
+        r = subprocess.run([sys.executable, "-I", str(self.ws / "tools" / "spiral.py"), "brief", *args], cwd=self.tmp, capture_output=True, text=True)
+        if ok and r.returncode:
+            raise AssertionError(f"brief {args}: {r.stdout}{r.stderr}")
+        return r.stdout
+
+    def test_each_role_gets_its_rules_and_the_facts_with_full_paths_from_any_folder(self):
+        self.assertIn("bridge | scout | maker | attacker | devops", self.brief("chef", ok=False))
+        for role, heading in (("bridge", "### Bridge"), ("scout", "### Scout"), ("devops", "### DevOps")):
+            out = self.brief(role, "customer-portal")
+            self.assertIn(heading, out)
+            self.assertIn(str((self.p / "overview.md").resolve()), out)
+        f, t, sha = self.built_item()
+        maker = self.brief("maker", "customer-portal", "CP-001")
+        self.assertIn("### Maker", maker)
+        for fact in (f, t, f.parent / "CP-001-proof"):
+            self.assertIn(str(fact.resolve()), maker)
+        self.assertIn(str(f.resolve()), self.brief("bridge", "customer-portal", "CP-001"))
+
+    def test_the_attacker_gets_the_request_criteria_and_commit_and_never_the_makers_notes_or_paths(self):
+        f, t, sha = self.built_item(model="yes")
+        setline(f, "Builder", "Claude, Opus 5.5, xhigh; notes: the tricky part is the cache")
+        setline(f, "Compared", "SECRET-COMPARE-NOTE")
+        fill(f, "| end to end: tag one row and see it | pass | AC1 log |", "| end to end: tag one row and see it | pass | SLICE-OUTPUT-NOTE |")
+        setline(self.p / "overview.md", "Has a UI", "yes")
+        out = self.brief("attacker", "customer-portal", "CP-001")
+        self.assertIn("### Attacker", out)
+        for fact in ("Let support staff tag orders in bulk.", "Support staff tag up to 50 orders at once.", "Given a list, When the user tags rows, Then the tags show",
+                     "the live order list on a phone", sha, "feat/CP-001-bulk-tags", "Round: 2", "390", "eval set version", "before you open the diff"):
+            self.assertIn(fact, out)
+        for hidden in (str(f), str(f.resolve()), f.name, "CP-001-proof", str(t), "SECRET-COMPARE-NOTE", "SLICE-OUTPUT-NOTE", "the tricky part",
+                       str(self.tmp), str(self.tmp.resolve())):
+            self.assertNotIn(hidden, out)
+
+    def test_the_attacker_sees_the_bug_fix_test_output_from_before_the_fix(self):
+        f = self.item("fix-total", points=2, undo=True)
+        t = self.tree(f)
+        self.design(f, points=2)
+        setline(f, "Bug fix test", f'"{sys.executable}" -I tests/test_bug.py')
+        self.commit(t, files={"tests/test_bug.py": BUG.replace("sys.exit(0", "print('TOTAL WAS ZERO')\nsys.exit(0"), "fixed.txt": "x"})
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        out = self.brief("attacker", "customer-portal", "CP-001")
+        self.assertIn("TOTAL WAS ZERO", out)
+        self.assertIn(self.live, out)
+        self.assertNotIn("bug-fix-test.log", out)
+
+    def test_the_second_maker_never_gets_the_first_makers_work(self):
+        f, t, sha = self.built_item(unclear="yes")
+        out = self.brief("maker", "customer-portal", "CP-001", "second")
+        self.assertIn("### Maker", out)
+        self.assertIn("Given a list, When the user tags rows, Then the tags show", out)
+        self.assertIn("feat/CP-001-bulk-tags-second", out)
+        for hidden in (sha, str(t), str(t.resolve()), str(f), str(f.resolve()), "CP-001-proof", "| pass |"):
+            self.assertNotIn(hidden, out)
+
+    def test_devops_gets_the_deploy_row_and_each_items_commit_and_rollback(self):
+        f = self.item()
+        t = self.ready_to_ship(f)
+        run(self.ws, "go", "customer-portal", "Khanh")
+        out = self.brief("devops", "customer-portal", "D1")
+        for fact in ("### DevOps", "D1", f"CP-001 {self.head(t)}", "revert on staging", str(f.resolve()), "can-deploy"):
+            self.assertIn(fact, out)
 
 
 class ReviewRound1(ItemHelpers, Base):
@@ -927,10 +1578,11 @@ class ReviewRound1(ItemHelpers, Base):
         d = self.p / "deploys.md"
         d.write_text(d.read_text().replace("| D1 | production | Khanh |", "| D1 | production | Lan |"))
         self.refused("go by Lan")
+        d.write_text(d.read_text().replace("| D1 | production | Lan |", "| D1 | production | Khanh |"))
         g = self.item("refund-cap")
         tg = self.ready_to_ship(g, undo="no")
         run(self.ws, "go", "customer-portal", "Khanh", "CP-002")
-        self.shipped(g, tg, "D2")
+        self.shipped(g, tg, "D2", live=False)
         d.write_text(re.sub(r"^(\| D2 \|(?:[^|]*\|){4}) CP-002 \|", r"\1  |", d.read_text(), flags=re.M))
         self.refused("named", "CP-002")
 
@@ -938,7 +1590,9 @@ class ReviewRound1(ItemHelpers, Base):
         self.merge_rules()
         t = self.ready_to_ship(self.item("bulk-tags"))
         run(self.ws, "go", "customer-portal", "Khanh")
-        self.deploy("D1", self.head(t), values="0", result="rolled back")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1", values=f"0, read {later()}", result="rolled back")
         self.ready_to_ship(self.item("other-tags"))
         self.assertIn("CP-001", run(self.ws, "can-merge", "customer-portal", "CP-002", ok=False).stdout)
 
@@ -947,15 +1601,21 @@ class ReviewRound1(ItemHelpers, Base):
         f = self.item()
         t = self.ready_to_ship(f)
         run(self.ws, "go", "customer-portal", "Khanh", "staging")
-        self.deploy("D1", self.head(t))
-        run(self.ws, "go", "customer-portal", "Khanh", "production")
-        self.deploy("D2", self.head(t), values="0", result="rolled back")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.can_deploy("D2", self.live)
+        self.row("D2", values=f"0, read {later()}", result=f"rolled back {later(3)}")
         run(self.ws, "advance", "customer-portal", "CP-001")
         sha = self.commit(t, files={"tests/test_zero.py": "def test_zero():\n    pass\n"})
         run(self.ws, "prove", "customer-portal", "CP-001")
-        setline(f, "Commit reviewed", sha)
+        self.review(f, sha)
+        setline(f, "Round", "1")
+        setline(f, "Compared", "the zero case again")
         setline(f, "Lesson", "tests/test_zero.py::test_zero")
         run(self.ws, "advance", "customer-portal", "CP-001")
+        self.safe(f, sha)
         self.assertIn("not before staging", run(self.ws, "go", "customer-portal", "Khanh", "production", ok=False).stdout)
 
     def test_an_incident_reproduced_no_blocks_merges(self):
@@ -965,19 +1625,10 @@ class ReviewRound1(ItemHelpers, Base):
         setline(first(self.p / "incidents"), "Reproduced", "no")
         self.assertIn("CP-INC-001", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
 
-    def test_a_blocking_finding_is_fixed_on_a_commit(self):
+    def test_a_serious_hit_is_fixed_on_a_commit(self):
         f, t, sha = self.built_item()
-        add_rows(f, FIND, ["F1", "clipped at 390 px", "list.tsx:4", "yes", sha, "pending"])
+        add_rows(f, FIND, ["F1", "clipped at 390 px", "list.tsx:4", "yes", "tests/list.test.tsx::clip", sha, "pending"])
         self.refused("F1")
-
-    def test_round_two_with_open_blockers_goes_to_the_owner(self):
-        f, t, sha = self.built_item()
-        setline(f, "Round", "2")
-        add_rows(f, FIND, ["F1", "clipped at 390 px", "list.tsx:4", "yes", sha, ""])
-        self.assertIn("CP-001: the review is at round 2 with blocking findings open: decide", run(self.ws, "inbox").stdout)
-        setline(f, "Round", "3")
-        setline(f, "Owner's call after round 2", "stop")
-        self.refused("stop")
 
     def test_challenge_and_panel_need_distinct_rounds_and_runners(self):
         f = self.item()
@@ -986,8 +1637,8 @@ class ReviewRound1(ItemHelpers, Base):
         self.refused("challenge")
         f.write_text(f.read_text().replace("| 1 | Codex, gpt-6.3-astra | no limit | limit 50 |\n| 1 |", "| 1 | Codex, gpt-6.3-astra | no limit |  |\n| 2 |"))
         self.refused("What changed")
-        g, t, sha = self.built_item("other-tags", points=8)
-        g.write_text(g.read_text().replace("| Claude, Fable 5.2 | yes |", "| Codex, gpt-6.3-astra | yes |").replace("| Claude, Opus 5.5 | yes |", "| Codex, gpt-6.3-astra | yes |"))
+        g, t, sha = self.built_item("other-tags", undo="no")
+        g.write_text(g.read_text().replace("| Claude, Fable 5.2 | no |", "| Codex, gpt-6.3-astra | no |").replace("| Claude, Opus 5.5 | no |", "| Codex, gpt-6.3-astra | no |"))
         self.refused("panel of 3", "CP-002")
 
     def test_failed_rollback_schema_and_evals_are_refused(self):
@@ -1043,7 +1694,7 @@ class ReviewRound1(ItemHelpers, Base):
 
     def test_board_counts_item_effort(self):
         f = self.item()
-        add_rows(f, "### Effort log" if "### Effort log" in f.read_text() else "## Effort log", ["design", "Claude", "Opus 5.5", "", "high", "3"])
+        add_rows(f, "## Effort log", ["design", "Claude", "Opus 5.5", "", "high", "3"])
         run(self.ws, "board")
         self.assertRegex((self.ws / "portfolio.md").read_text(), r"\| customer-portal \(CP\) \|.*\| 3 /")
 
@@ -1060,8 +1711,7 @@ class ReviewRound2(ItemHelpers, Base):
 
     def test_pending_is_not_done(self):
         self.merge_rules()
-        f = self.item()
-        self.ready_to_ship(f)
+        self.ready_to_ship(self.item())
         run(self.ws, "new-incident", "customer-portal", "login-loop")
         setline(first(self.p / "incidents"), "Reproduced", "pending")
         self.assertIn("CP-INC-001", run(self.ws, "can-merge", "customer-portal", "CP-001", ok=False).stdout)
@@ -1071,7 +1721,7 @@ class ReviewRound2(ItemHelpers, Base):
 
     def test_a_fix_commit_is_real_and_after_the_finding(self):
         f, t, sha = self.built_item()
-        add_rows(f, FIND, ["F1", "clipped at 390 px", "list.tsx:4", "yes", sha, "deadbee"])
+        add_rows(f, FIND, ["F1", "clipped at 390 px", "list.tsx:4", "yes", "tests/list.test.tsx::clip", sha, "deadbee"])
         self.refused("F1")
         fix = self.commit(t)
         f.write_text(f.read_text().replace("| deadbee |", f"| {fix} |"))
@@ -1081,15 +1731,15 @@ class ReviewRound2(ItemHelpers, Base):
 
     def test_the_owners_call_stop_or_pending_holds_build(self):
         f, t, sha = self.built_item()
-        setline(f, "Owner's call after round 2", "stop")
+        setline(f, "Owner's call after round 2", '"stop", Khanh, 2026-12-22 17:00')
         self.refused("stop")
         setline(f, "Round", "3")
         setline(f, "Owner's call after round 2", "pending")
         self.refused("Owner's call")
 
     def test_panel_runners_are_named_agents(self):
-        f, t, sha = self.built_item(points=8)
-        f.write_text(f.read_text().replace("| Claude, Fable 5.2 | yes |", "| none | yes |").replace("| Claude, Opus 5.5 | yes |", "| pending | yes |"))
+        f, t, sha = self.built_item(undo="no")
+        f.write_text(f.read_text().replace("| Claude, Fable 5.2 | no |", "| none | no |").replace("| Claude, Opus 5.5 | no |", "| pending | no |"))
         self.refused("panel of 3")
 
     def test_lost_data_and_low_eval_scores_are_refused(self):
@@ -1114,14 +1764,13 @@ class ReviewRound2(ItemHelpers, Base):
         self.refused("Secret scan")
         g, tg, sg = self.built_item("other-tags")
         git_in(tg, "checkout", "-q", "--orphan", "feat/CP-002-loose")
-        sg = self.commit(tg)
+        self.commit(tg)
         self.assertIn("not run", run(self.ws, "prove", "customer-portal", "CP-002", ok=False).stdout)
 
     def test_a_run_that_changes_tracked_files_fails(self):
         f, t, sha = self.built_item()
-        sha = self.commit(t, fail="dirty")
-        r = run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout
-        self.assertIn("changed tracked files", r)
+        self.commit(t, fail="dirty")
+        self.assertIn("changed tracked files", run(self.ws, "prove", "customer-portal", "CP-001", ok=False).stdout)
 
     def test_proof_is_tied_to_its_criterion_and_a_real_screenshot(self):
         f, t, sha = self.built_item()
@@ -1145,7 +1794,6 @@ class ReviewRound2(ItemHelpers, Base):
         sha = self.commit(t)
         self.design(f, points=2)
         setline(f, "Sharpened request", "")
-        setline(f, "Summary posted to the owner", "")
         run(self.ws, "prove", "customer-portal", "CP-001")
         self.built(f, t)
         self.review(f, sha)
@@ -1181,16 +1829,19 @@ class ReviewRound2(ItemHelpers, Base):
         self.assertIn("owner", run(self.ws, "go", "customer-portal", " ", ok=False).stdout)
 
     def test_the_next_stage_waits_for_a_whole_earlier_deploy(self):
-        setline(self.p / "overview.md", "Release stages", "staging, production")
+        setline(self.p / "overview.md", "Release stages", "team, everyone")
         f = self.item()
         t = self.ready_to_ship(f)
-        run(self.ws, "go", "customer-portal", "Khanh", "staging")
+        run(self.ws, "go", "customer-portal", "Khanh", "team")
         d = self.p / "deploys.md"
-        d.write_text(re.sub(r"^(\| D1 \|(?:[^|]*\|){5}).*$", r"\1  |  | ok |", d.read_text(), flags=re.M))
-        self.assertIn("not before staging", run(self.ws, "go", "customer-portal", "Khanh", "production", ok=False).stdout)
-        self.deploy("D1", self.head(t))
+        d.write_text(re.sub(r"^(\| D1 \|(?:[^|]*\|){5}).*$", r"\1  |  |  | ok |", d.read_text(), flags=re.M))
+        self.assertIn("not before team", run(self.ws, "go", "customer-portal", "Khanh", "everyone", ok=False).stdout)
+        d.write_text(re.sub(r"^(\| D1 \|(?:[^|]*\|){5}).*$", r"\1  |  |  |  |", d.read_text(), flags=re.M))
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1")
         fill(f, "| at least 1 |  |  |", "| at least 1 | 0 | no |")
-        self.assertIn("not before staging", run(self.ws, "go", "customer-portal", "Khanh", "production", ok=False).stdout)
+        self.assertIn("not before team", run(self.ws, "go", "customer-portal", "Khanh", "everyone", ok=False).stdout)
 
     def test_ship_needs_its_expected_values_and_numbers_are_compared(self):
         f = self.item()
@@ -1199,6 +1850,8 @@ class ReviewRound2(ItemHelpers, Base):
         self.shipped(f, t)
         fill(f, "| at least 1 | 4 | yes |", "| at least 1 | 0 | yes |")
         self.refused("at least 1")
+        fill(f, "| at least 1 | 0 | yes |", "| exactly 19 | 10 | yes |")
+        self.refused("exactly 19")
         f.write_text(re.sub(r"^\| orders tagged per day .*\n", "", f.read_text(), flags=re.M))
         self.refused("expected real values")
 
@@ -1206,7 +1859,9 @@ class ReviewRound2(ItemHelpers, Base):
         f = self.item()
         t = self.ready_to_ship(f)
         run(self.ws, "go", "customer-portal", "Khanh")
-        self.deploy("D1", "0123456789ab", values="0", result="rolled back")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1", values=f"0, read {later()}", result="rolled back")
         run(self.ws, "advance", "customer-portal", "CP-001")
         setline(f, "Lesson", "tests/test_tags.py::test_zero")
         self.refused("no passing run")
