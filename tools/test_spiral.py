@@ -577,6 +577,12 @@ class ItemHelpers:
             git_in(r, "merge", "-q", "--no-ff", "-m", f"Merge {br}", br)
         return self.head(r)
 
+    def merged_safe(self, row, sha):
+        """DevOps's safe at the merged commit, in the deploy row's own cell."""
+        d = self.p / "deploys.md"
+        cell = f" safe at {sha}: rollback by revert in 2 minutes, backup at 10:00, order: code only, timing: after 22:00; DevOps, 2026-12-22 11:00 |"
+        d.write_text(re.sub(rf"^(\| {row} \|(?:[^|]*\|){{5}})[^|]*\|", lambda m: m.group(1) + cell, d.read_text(), count=1, flags=re.M))
+
     def can_deploy(self, row, live=None, ok=True):
         return run(self.ws, "can-deploy", "customer-portal", row, str(self.repo()), *([live] if live else []), ok=ok)
 
@@ -585,7 +591,7 @@ class ItemHelpers:
         d = self.p / "deploys.md"
         values = values or f"1 order tagged, read {later(-1)}"
         checked = lambda c: f" {later(-10)} " if c.strip() else c
-        d.write_text(re.sub(rf"^(\| {row} \|(?:[^|]*\|){{6}})([^|]*)\|.*$", lambda m: m.group(1) + checked(m.group(2)) + f"| {values} | {result} |",
+        d.write_text(re.sub(rf"^(\| {row} \|(?:[^|]*\|){{7}})([^|]*)\|.*$", lambda m: m.group(1) + checked(m.group(2)) + f"| {values} | {result} |",
                             d.read_text(), count=1, flags=re.M))
 
     def built_item(self, name="bulk-tags", points=5, undo="yes", schema="no", model="no", files=None, unclear="no"):
@@ -1169,6 +1175,7 @@ class Ship(ItemHelpers, Base):
         git_in(self.repo(), "commit", "-q", "-m", "a stray file")
         self.assertIn("holds changes from outside the approved items", self.can_deploy("D1", self.live, ok=False).stdout)
         git_in(self.repo(), "reset", "-q", "--hard", "HEAD~1")
+        self.merged_safe("D1", self.head(self.repo()))
         self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
         self.assertRegex((self.p / "deploys.md").read_text(), rf"\| D1 \|[^\n]*\| {self.head(self.repo())} \| \d{{4}}-\d\d-\d\d \d\d:\d\d \|")
         a2 = self.item("next-tags")
@@ -1234,6 +1241,7 @@ class Ship(ItemHelpers, Base):
         git_in(self.repo(), "reset", "-q", "--hard", "HEAD~1")
         self.can_deploy("D2", self.live)
         self.row("D2")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 5 | yes |")
         setline(f, "Actual points", "5")
         setline(f, "Lesson", "none")
         self.assertIn("ship -> done", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
@@ -1291,6 +1299,7 @@ class Ship(ItemHelpers, Base):
         fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
         self.can_deploy("D4", self.live)
         self.row("D4")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 5 | yes |")
         setline(f, "Actual points", "5")
         setline(f, "Lesson", "none")
         self.assertIn("ship -> done", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
@@ -2192,6 +2201,7 @@ class ReviewRound3(ItemHelpers, Base):
         self.go("canary", "CP-001")
         self.can_deploy("D2", self.live)
         self.row("D2")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
         self.go("production", "CP-001")
         fill(f, "| at least 1 | 4 | yes |", "| at least 1 | 0 | no |")
         self.assertIn("canary", self.blocked("D3"))
@@ -2446,12 +2456,6 @@ print(head)
         self.merge(t)
         return f, g, self.merge(u)
 
-    def merged_safe(self, row, sha):
-        """DevOps's safe at the merged commit, in the deploy row's own cell."""
-        d = self.p / "deploys.md"
-        cell = f" safe at {sha}: rollback by revert in 2 minutes, backup at 10:00, order: code only, timing: after 22:00; DevOps, 2026-12-22 11:00 |"
-        d.write_text(re.sub(rf"^(\| {row} \|(?:[^|]*\|){{5}})[^|]*\|", lambda m: m.group(1) + cell, d.read_text(), count=1, flags=re.M))
-
     def two_stages(self, undo="yes"):
         setline(self.p / "overview.md", "Release stages", "staging, production")
         f, t, sha = self.ready(undo=undo)
@@ -2551,9 +2555,11 @@ print(head)
         fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
         self.can_deploy("D2", self.live)
         fill(f, "| at least 1 |  |  |", "| at least 1 | 0 | no |")
-        self.row("D2", values=f"0 orders tagged, read {later(-1)}", result=f"rolled back {later(0)}")
+        self.row("D2", values=f"0 orders tagged, read {later(-2)}", result=f"rolled back {later(-1)}")
         self.assertIn("ship -> build", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
         self.assertIn("| D1 | orders tagged per day | 4 | yes |", f.read_text())
+        git_in(self.repo(), "revert", "--no-edit", "-m", "1", "HEAD")
+        git_in(t, "reset", "-q", "--hard", self.head(self.repo()))
         sha = self.commit(t, files={"tests/test_zero.py": "def test_zero_tagged():\n    pass\n"})
         run(self.ws, "prove", "customer-portal", "CP-001")
         self.review(f, sha)

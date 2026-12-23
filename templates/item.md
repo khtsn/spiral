@@ -41,6 +41,9 @@ Stages, checks and who does what: `process/1-item.md` and `process/agents.md`. S
 | Value | Where it is read | Expected | Seen after deploy | As expected (yes / no) |
 |-------|------------------|----------|-------------------|------------------------|
 
+| Deploy | Value | Seen there | As expected there (can-deploy copies them here when the next stage passes) |
+|--------|-------|------------|-------------------------------------------------------------------------|
+
 ## Build
 - Rough version shown to the owner (what, where, when; at 3 points or less it is shown with the go):
 - Rollback tried (date, how, result):
@@ -76,7 +79,7 @@ Stages, checks and who does what: `process/1-item.md` and `process/agents.md`. S
 |----|-----|---------------|--------------------|--------------|-------------------|-------------------|
 
 ## Ship
-- Safety check (DevOps says safe or not safe at the proved commit, with rollback, backup, order and timing; who, when):
+- Safety check (DevOps writes safe or not safe at the proved commit, then rollback, backup, order and timing, then a semicolon, who and when):
 
 ## Effort log (process/agents.md)
 | Run | Role | Agent | Model | Effort | Units |
