@@ -17,11 +17,11 @@ Commit tests before or with the code, never after.
 - **Unit:** pure logic, prompt builders, output parsers. Milliseconds each.
 - **Integration:** agent plus tools, API, database. External services mocked or sandboxed.
 - **System:** full flow in staging, plus evals on the eval set.
-- **Acceptance:** one per acceptance criterion, approved by the owner before code.
+- **Acceptance:** one per criterion, written at design; `prove` runs it (`process/1-item.md`, Build).
 
 ## Agent output
 - Deterministic checks (format, schema, permissions) must always pass.
-- Quality is judged on the eval set against thresholds set in Plan. Run varying cases 3 times.
+- Quality is judged on the eval set against thresholds set at design.
 - Every bug in agent output adds its input to the eval set.
 
 ## Smells

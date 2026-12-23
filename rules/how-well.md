@@ -5,8 +5,8 @@ When clarifying a requirement or discussing a feature, the conversation focuses 
 ## The rule
 1. For every feature, name the 2 to 4 qualities that matter most to its users (from the list below).
 2. Give each one a measurable target, written in the form below. "Fast", "easy", "accurate" or "secure" without numbers is not a target.
-3. Each target becomes a test or an eval check (see the test plan). A target that can't be measured is rewritten or dropped.
-4. After release, measure the real value and compare it with the target at the cycle review.
+3. Each target becomes a criterion, an eval check or an expected real value (`process/1-item.md`, Design). A target that can't be measured is rewritten or dropped.
+4. After the deploy, read the real value and compare it with the target at ship.
 
 ## Writing a target
 | Quality | Scale (what we measure) | How we measure | Today | Must (minimum to ship) | Target (aim) |

@@ -3,7 +3,7 @@
  It removes patterns that make writing read as machine-made and hard to act on. Rule numbers match the source so other files can cite them.
 
 ## Where it applies
-Specs, acceptance criteria, intake restatements, PR descriptions, commit messages, release notes, AGENTS.md and CLAUDE.md, prompts, design-system wording, and any text users see in the product.
+Specs, acceptance criteria, sharpened requests, PR descriptions, commit messages, release notes, AGENTS.md and CLAUDE.md, prompts, design-system wording, and any text users see in the product.
 
 ## Checked by the lint (no-prose rule)
 `templates/repo/tools/unslop_lint.py` checks these in pre-commit and CI. Run it as `python3 -I unslop_lint.py <paths>`. It skips code blocks and inline code.
@@ -47,8 +47,8 @@ These need judgment. Under the no-prose rule they stay here only while blinded a
 
 ## When it runs
 - Every commit and PR: the lint on changed text files.
-- Fast lane wording items and design-system wording: lint plus a person's read against the judgment rules.
-- Verify step: the comment reviewer also reviews PR descriptions and changed docs against the judgment rules.
+- Wording items and design-system wording: lint plus a person's read against the judgment rules.
+- Review: the comment reviewer also reviews PR descriptions and changed docs against the judgment rules.
 
 ## Never
 - Use "Generated with Claude Code" or something like that on the end.

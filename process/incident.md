@@ -1,9 +1,9 @@
 # Incident lane
 
-For a problem in production: an outage, wrong data, a security issue, or a bug that harms users now. It skips intake and the cycle because time matters, but not proof or a person's decisions.
+For a problem in production: an outage, wrong data, a security issue, or a bug that harms users now. It skips design because time matters, but not proof or a person's decisions.
 
 ## 1. Stop the harm (minutes)
-- A person declares the incident and names who leads it. Create the file: `python3 -I tools/spiral.py new-incident <slug> <short-name>`.
+- A person declares the incident and names who leads it. Create the file: `python3 -I tools/spiral.py new-incident <slug> <short-name>`. It writes when it was declared; deploys still waiting in the product are cancelled, and their items need a new go (`process/1-item.md`, Ship).
 - First move: switch the flag off, roll back the last deploy, or turn off the feature. Agents may prepare the command and pull logs; a person runs anything that touches production.
 - Tell affected users or teams if the product's overview says so. A person sends it.
 - Write the timeline as you go: time, what was seen, what was done.
@@ -14,8 +14,8 @@ For a problem in production: an outage, wrong data, a security issue, or a bug t
 
 ## 3. Fix
 - Fix the root cause, not a guard around it (`rules/no-comments.md`). The failing test now passes.
-- A fix of 3 points or less, easy to undo, goes through the fast lane. Anything bigger becomes a cycle through intake, and the incident stays open until it ships.
-- The fix goes through release and watch like any change (`process/9-release-watch.md`).
+- The fix is an item (`process/1-item.md`): at 3 points or less and easy to undo it starts at build, otherwise at design. It ships under a go like any change, and the incident stays open until it does.
+- Until the failing case is a test or eval case, agents merge nothing in the product (`can-merge`).
 
 ## 4. Write-up (within 2 working days)
 - Blameless: what happened, why the checks didn't catch it, what changes. No names in the cause.

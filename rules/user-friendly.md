@@ -2,7 +2,7 @@
 
 A user should finish the main task on each screen without help, without guessing, and without tripping over decoration. Slop is UI that looks generated: filler, decoration and patterns that don't serve the task.
 
-## How well (set per feature at intake, rules/how-well.md)
+## How well (set per feature at design, rules/how-well.md)
 | Quality | Measured by | Must | Target |
 |---------|-------------|------|--------|
 | Task success | Share of test users who finish the main task unaided | 80% | 95% |
@@ -34,4 +34,4 @@ A user should finish the main task on each screen without help, without guessing
 - Tokens only: a style lint that fails on raw colours and pixel values outside the token files.
 - UI text: the unslop lint on string files and components (`templates/repo/tools/unslop_lint.py`).
 - Screens: screenshots of changed screens in each state (empty, loading, error, success) attached to the PR, and visual regression tests where the product has them.
-- Task success and time on task: measured at acceptance tests and in release and watch (`process/9-release-watch.md`), with at least 5 test users for a new flow.
+- Task success and time on task: measured by the criteria and as expected real values after deploy (`process/1-item.md`), with at least 5 test users for a new flow.

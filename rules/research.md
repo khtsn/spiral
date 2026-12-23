@@ -5,16 +5,15 @@ Every research or fact-check in the process goes through one desk. Other steps r
 ## Who sends work here
 | Step | What it asks for |
 |------|------------------|
-| 1 Intake | Evidence a request is needed; the rawest material and outside proof the sharpen rule asks for; today's values for how-well targets |
-| 4 Plan | Constraints, standards, prices and limits of outside services |
-| 5 Risk and prototype | Evidence for options and for the debate arena |
-| 8 Eval gate | Outside standards and benchmarks to judge results against |
+| Design | Evidence a request is needed; the rawest material and outside proof the sharpen rule asks for; today's values for how-well targets; constraints, standards, prices and limits of outside services |
+| Prototype | Evidence for the options it tries |
+| Build | Outside standards and benchmarks to judge results against |
 | Any step | Fact-checks of claims in specs, PR descriptions, release notes or user-facing text |
 
 ## How research runs
 - **Live search only.** Every research or fact-check pass uses web search. Never a pass from the model's memory alone.
-- **Strong model only.** Research runs on the research row of `process/3-delegate.md`, with web search.
-- **Cross-vendor fact-check.** Claims that a decision depends on are fact-checked by Codex on `gpt-6.3-astra` at effort high with live web search (the fact-check row of `process/3-delegate.md`), so a second vendor checks the first one's work.
+- **Strong model only.** Research runs on the research row of `process/agents.md`, with web search.
+- **Cross-vendor fact-check.** Claims that a decision depends on are fact-checked by Codex on `gpt-6.3-astra` at effort high with live web search (the fact-check row of `process/agents.md`), so a second vendor checks the first one's work.
 - **Sources.** Every claim carries a source link and the date it was checked. Primary sources (official docs, the data itself, the standard) beat summaries. Claims with no source are marked as unverified, never stated as fact.
 - **Prove it works.** The person or agent receiving the result opens the key sources before relying on them (`rules/prove-it-works.md`).
 

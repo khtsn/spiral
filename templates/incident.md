@@ -19,8 +19,8 @@
 - Still a guess:
 
 ## 4. Fix
-- Fast lane or cycle ID:
-- Released (release.md link):
+- Item ID:
+- Deploy (the row in deploys.md):
 
 ## 5. Write-up
 - Why our checks didn't catch it:

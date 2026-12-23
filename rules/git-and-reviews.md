@@ -2,7 +2,7 @@
 
 ## Branches and commits
 - One branch per item, named <type>/<item-id>-<short-name> (for example feat/PAY-12-refund-limit).
-- A prototype's preview branch is spike/<prototype ID>-<short-name> (for example spike/PAY-P-003-refund-preview). It is a draft: never merged to the default branch, never released. A lane that reuses its code does so on the lane item's own branch, with tests (`process/0-prototype.md`).
+- A prototype's preview branch is spike/<prototype ID>-<short-name> (for example spike/PAY-P-003-refund-preview). It is a draft: never merged to the default branch, never released. An item that reuses its code does so on its own branch, with tests (`process/0-prototype.md`).
 - Small commits with a clear message: what changed and why. Agents note the model and effort in the commit body.
 - Tests committed before or with the code they cover.
 
@@ -25,8 +25,8 @@
 - [ ] New agent-facing prose passed the no-prose rule
 - [ ] Proof it works in the PR: commands run, their output, and the feature seen working
 - [ ] Unslop lint passes on changed text, PR description and commit messages
-- [ ] Comment review report attached (simple lane items have none: `process/simple-lane.md`); no comments outside the five exceptions
-- [ ] Reviewer is not the builder; for agent-built code, a person approves the merge
+- [ ] Comments listed by the reviewer; none left outside the five exceptions (`rules/no-comments.md`)
+- [ ] Reviewer is from another vendor than the builder, in a new session, and changed nothing
 
 ## Merging
-- Only a person merges. Squash or rebase per repo setting. Delete the branch after.
+- Who merges: `process/1-item.md`, Who merges. Squash or rebase per repo setting. Delete the branch after.

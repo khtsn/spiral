@@ -6,19 +6,24 @@ Commands:
   new-prototype <slug> <short-name> feature clear-goal no-money no-personal-data no-security
                                           next <CODE>-P-<n> prototype file; each word confirms one entry check line
   extend <slug> <ID> <owner>              one more time box for a prototype, granted by the product owner
-  new-intake <slug> <short-name>          next <CODE>-IN-<n> request file
-  new-cycle <slug> <short-name>           next <CODE>-C<n> cycle folder
-  new-fast-lane <slug> <short-name>       next <CODE>-<n> fast lane file
-  new-simple <slug> <short-name>          next <CODE>-<n> simple lane file, only from an intake routed to the simple lane
+  new-item <slug> <short-name> [points] [can-undo]
+                                          next <CODE>-<n> item, at design; at build with 3 points or less and can-undo
   new-incident <slug> <short-name>        next <CODE>-INC-<n> incident file
   new-nightly <slug> [HH:MM]              nightly audit file (default 04:00)
-  check                                   broken file references, unslop lint, naming
+  check                                   broken file references, unslop lint, naming, stages
   tools [task]                            which tools are installed, and which tasks they unblock
   checkout <slug> <ID> <short-name> [kind] clone if needed, then a worktree, branch and scratch folder for one task
   scratch                                 inside a worktree made by Orca or by hand: .scratch/ with inputs, scripts, outputs, ignored by git
-  advance <slug> <ID> [worktree]          move a prototype, cycle, simple or fast lane item to its next stage, only if its proof is in place
-  prove <slug> <ID> [worktree]            simple lane: run the acceptance test command per criterion, save proof files, record the commit
-  escalate <slug> <ID>                    simple lane: move the item and its proof into a new full cycle
+  advance <slug> <ID> [worktree]          move a prototype, item, or 5.x cycle or fast lane item on, only if its proof is in place
+  prove <slug> <ID> [worktree]            item at build: run the acceptance test command per criterion, scan the diff, record the commit
+  go <slug> <owner> [stage] <ID> ...      record the owner's release approval for exactly the items it names, one deploy row each
+                                          (staging then production share one go)
+  can-merge <slug> <ID> [worktree]        yes only when an agent may merge this item (process/1-item.md, Who merges)
+  can-deploy <slug> <D#> [repo] [live]    yes only when the merged commit holds exactly the row's one item, passes the check command
+                                          and DevOps said safe; writes Commit and Checked at
+  send-back <slug> <ID> <who> <why>       ship to build before a deploy, or build to design; clears what goes stale
+  stop <slug> <ID> <who> <why>            end an item at design or build, or a 5.x cycle before release
+  brief <role> [slug] [ID|D#] [second]    a role's rules (bridge, scout, maker, attacker, devops) and the item's facts, with full paths
   board                                   rebuild the portfolio status table and each backlog's open items from the files
   inbox                                   everything waiting on a person, riskiest first
   process-eval list | score <answers.json> sample requests with known right routes, to test the process itself
@@ -37,6 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 CODE = re.compile(r"^[A-Z]{2,5}$")
+OLD = "archive/process-v5"
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
@@ -102,74 +108,9 @@ def new_product(slug, code, owner):
     print(f"Created products/{slug}/ with code {code}. Next: fill in overview.md, copy templates/repo/ into its code repo.")
 
 
-def new_intake(slug, name):
-    p, code = product(slug)
-    f, _ = make_intake(p, code, name)
-    print(f"Created {f.relative_to(ROOT)}")
-
-
-def make_intake(p, code, name):
-    n = next_number(p / "intake", rf"{code}-IN-(\d+)")
-    f = p / "intake" / f"{TODAY}-{code}-IN-{n:03d}-{short(name)}.md"
-    f.write_text(stamp((ROOT / "templates" / "intake.md").read_text(encoding="utf-8")).replace("<short title>", f"{code}-IN-{n:03d} {name}"), encoding="utf-8")
-    return f, f"{code}-IN-{n:03d}"
-
-
-def new_cycle(slug, name):
-    p, code = product(slug)
-    d, _ = make_cycle(p, code, name)
-    print(f"Created {d.relative_to(ROOT)}/ (delete debate.md if no debate trigger applies)")
-
-
-def make_cycle(p, code, name):
-    n = next_number(p / "cycles", rf"{code}-C(\d+)")
-    d = p / "cycles" / f"{TODAY}-{code}-C{n:03d}-{short(name)}"
-    shutil.copytree(ROOT / "templates" / "cycle", d)
-    (d / "README.md").unlink()
-    for f in d.glob("*.md"):
-        f.write_text(stamp(f.read_text(encoding="utf-8")).replace("Cycle NNN <name>", f"{code}-C{n:03d} {name}").replace("Cycle NN: <name>", f"{code}-C{n:03d}: {name}").replace("Cycle NN <name>", f"{code}-C{n:03d} {name}").replace("Cycle <cycle ID>", f"{code}-C{n:03d}"), encoding="utf-8")
-    return d, f"{code}-C{n:03d}"
-
-
 def next_backlog_number(p, code):
     text = " ".join(f.name for f in p.rglob("*")) + (p / "backlog.md").read_text(encoding="utf-8")
     return max((int(x) for x in re.findall(rf"\b{code}-(\d+)", text)), default=0) + 1
-
-
-def new_fast_lane(slug, name):
-    p, code = product(slug)
-    n = next_backlog_number(p, code)
-    f = p / "fast-lane" / f"{TODAY}-{code}-{n:03d}-{short(name)}.md"
-    f.write_text(stamp((ROOT / "templates" / "fast-lane.md").read_text(encoding="utf-8")).replace("<short title>", f"{code}-{n:03d} {name}"), encoding="utf-8")
-    print(f"Created {f.relative_to(ROOT)}")
-
-
-def new_simple(slug, name):
-    p, code = product(slug)
-    short(name)
-    found = sorted((p / "intake").glob(f"*-{code}-IN-*-{name}.md"))
-    if not found:
-        fail(f"No intake named {name} in products/{slug}/intake/. Intake comes first.")
-    t = found[-1].read_text(encoding="utf-8")
-    iid = re.search(rf"{code}-IN-\d+", found[-1].name).group()
-    bad = simple_intake_gaps(t)
-    if bad:
-        fail(f"{iid} is not routed to the simple lane yet. Missing:\n" + "\n".join(f"  - {b}" for b in bad))
-    for f in list(p.glob("simple/*.md")) + list(p.glob("cycles/*/*.md")):
-        if re.search(rf"^- From intake: {iid}\s*$", f.read_text(encoding="utf-8"), re.M):
-            fail(f"{iid} already has a simple lane item: {f.relative_to(ROOT).as_posix()}")
-    n = next_backlog_number(p, code)
-    (p / "simple").mkdir(exist_ok=True)
-    f = p / "simple" / f"{TODAY}-{code}-{n:03d}-{name}.md"
-    s = stamp((ROOT / "templates" / "simple.md").read_text(encoding="utf-8")).replace("<short title>", f"{code}-{n:03d} {name}")
-    s = s.replace("- Date:", f"- Date: {TODAY}", 1).replace("- Owner:", f"- Owner: {field((p / 'overview.md').read_text(encoding="utf-8"), 'Owner')}", 1)
-    s = s.replace("- From intake:", f"- From intake: {iid}", 1)
-    s = s.replace("- Points (5 or 8, from the intake):", f"- Points (5 or 8, from the intake): {intake_points(t)}", 1)
-    s = s.replace("- Ticked by (a person):", f"- Ticked by (a person): {field(t, 'Ticked by')}", 1)
-    for line in SIMPLE_CHECK:
-        s = s.replace(f"- [ ] {line}", f"- [x] {line}", 1)
-    f.write_text(s, encoding="utf-8")
-    print(f"Created {f.relative_to(ROOT).as_posix()} from {iid}. Next: 2 to 6 acceptance criteria for a person to approve (process/simple-lane.md).")
 
 
 def new_incident(slug, name):
@@ -178,7 +119,7 @@ def new_incident(slug, name):
     d.mkdir(exist_ok=True)
     n = max((int(x) for x in re.findall(rf"\b{code}-INC-(\d+)", " ".join(f.name for f in d.iterdir()))), default=0) + 1
     f = d / f"{TODAY}-{code}-INC-{n:03d}-{short(name)}.md"
-    f.write_text(stamp((ROOT / "templates" / "incident.md").read_text(encoding="utf-8")).replace("<short title>", f"{code}-INC-{n:03d} {name}"), encoding="utf-8")
+    f.write_text(stamp((ROOT / "templates" / "incident.md").read_text(encoding="utf-8")).replace("<short title>", f"{code}-INC-{n:03d} {name}").replace("Declared at:", f"Declared at: {now():{WHEN}}", 1), encoding="utf-8")
     print(f"Created {f.relative_to(ROOT)}. First: stop the harm (process/incident.md).")
 
 
@@ -214,36 +155,39 @@ def scratch():
 
 
 OUTSIDE = {"spiral/", "inputs/", "scripts/", "outputs/", ".scratch/"}
+LIVE = ("process", "rules", "templates", "AGENTS.md", "README.md", "conventions.md")
 
 
 def check():
     bad = []
     for p in ROOT.rglob("*.md"):
-        if "archive" in p.relative_to(ROOT).parts:
+        parts = p.relative_to(ROOT).parts
+        if "archive" in parts or ".scratch" in parts:
             continue
+        bases = [ROOT, p.parent, ROOT / "templates/repo", ROOT / "templates/product", ROOT / "rules"]
+        if parts[0] not in LIVE:
+            bases += [ROOT / OLD, ROOT / OLD / "templates/cycle"]
         for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             for ref in re.findall(r"`([^`\s]+)`", line):
                 if "<" in ref or ref in OUTSIDE or not re.search(r"(\.md|\.py|/)$", ref):
                     continue
-                bases = [ROOT, p.parent, ROOT / "templates/repo", ROOT / "templates/product", ROOT / "rules", ROOT / "templates/cycle"]
                 if not any((b / ref).exists() for b in bases):
-                    bad.append(f"{p.relative_to(ROOT)}:{n}: missing {ref}")
+                    bad.append(f"{p.relative_to(ROOT).as_posix()}:{n}: missing {ref}")
     for f in ROOT.glob("products/*/cycles/*/cycle.md"):
         t = f.read_text(encoding="utf-8")
-        if stage_of(t) not in CYCLE_STAGES:
-            bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(CYCLE_STAGES)}")
-        bad += effort_log_errors(f, t)
-    for f in ROOT.glob("products/*/simple/*.md"):
+        if stage_of(t) not in CYCLE_STAGES + ["stopped"]:
+            bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(CYCLE_STAGES)} or stopped")
+    for f in ROOT.glob("products/*/items/*.md"):
         t = f.read_text(encoding="utf-8")
-        s = stage_of(t)
-        if s not in SIMPLE_STAGES:
-            bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(SIMPLE_STAGES)}")
-        bad += effort_log_errors(f, t)
-        if s == "closed":
-            continue
-        if number(field(t, "Points")) > 8:
-            bad.append(f"{f.relative_to(ROOT)}: over 8 points ({number(field(t, 'Points'))}); escalate it to a full cycle")
-        bad += [f"{f.relative_to(ROOT)}: lane check not ticked: {line}" for line in SIMPLE_CHECK if not ticked(t, line)]
+        if stage_of(t) not in ITEM_STAGES:
+            bad.append(f"{f.relative_to(ROOT).as_posix()}: '- Stage:' must be one of {', '.join(ITEM_STAGES)}")
+    for f in ROOT.glob("products/*/deploys.md"):
+        for d in deploy_rows(f.parent):
+            if d["Result"] and not re.match(r"(ok|rolled back|not deployed)\b", d["Result"].lower()):
+                bad.append(f"{f.relative_to(ROOT).as_posix()}: {d['Deploy']} Result must be ok, rolled back or not deployed, not '{d['Result']}'")
+    for d in ROOT.glob("products/*/simple"):
+        if [x for x in d.rglob("*") if x.is_file() and x.name != ".keep"]:
+            bad.append(f"products/{d.parent.name}/simple/: simple lane items from 5.x, which 6.0.0 no longer reads: finish them on 5.2.0 or open a new item from each (new-item)")
     for f in ROOT.glob("products/*/fast-lane/*.md"):
         if stage_of(f.read_text(encoding="utf-8")) not in FAST_STAGES:
             bad.append(f"{f.relative_to(ROOT)}: '- Stage:' must be one of {', '.join(FAST_STAGES)}")
@@ -258,16 +202,6 @@ def check():
         if lint.returncode:
             print(lint.stdout)
         sys.exit(1)
-
-
-def effort_log_errors(f, t):
-    bad = []
-    for r in table_rows(t, "### Effort log"):
-        if len(r) >= 6 and r[4] and r[5]:
-            want = EFFORT_UNITS.get(r[4].lower())
-            if want is None or str(want) != r[5]:
-                bad.append(f"{f.relative_to(ROOT)}: effort log row '{r[0]}' has effort '{r[4]}' and units '{r[5]}' (low 1, medium 2, high 3, xhigh 5, max 8)")
-    return bad
 
 
 TOOLS = {
@@ -476,6 +410,8 @@ def cleanup(flag=None):
 
 
 CYCLE_STAGES = ["plan", "risk", "build", "verify", "gate", "release", "review", "done"]
+CYCLE_STEPS = {"plan": "4-plan.md", "risk": "5-risk-prototype.md", "build": "6-build.md", "verify": "7-verify.md",
+               "gate": "8-eval-gate.md", "release": "9-release-watch.md", "review": "10-review.md"}
 FAST_STAGES = ["build", "review", "done"]
 FAST_TYPES = {
     "bug fix": (["Failing test added (link)"], ["Test passes", "Bug no longer reproduces"], ["One person reviewed the change"]),
@@ -484,13 +420,8 @@ FAST_TYPES = {
                         "Comment review run on the diff"], ["Person approved", "Unslop lint passes"]),
     "wording": (["Draft (by agent)"], [], ["Person approved", "Unslop lint passes"]),
 }
-SIMPLE_STAGES = ["intake", "build", "prove", "look", "ship", "done", "closed"]
-SIMPLE_CHECK = ["Estimate is 5 to 8 points", "Easy to undo, behind a flag or a revert", "Touches no money, payments or billing",
-                "Touches no personal or sensitive data", "Touches no security setting", "No large user reach",
-                "Stays inside one area of the product", "A new feature or a change to one, not a bug fix"]
 PROOF_KINDS = {"screenshot": ".png", "output": ".log"}
-SIMPLE_BUDGET = 10
-EFFORT_UNITS = {"low": 1, "medium": 2, "high": 3, "xhigh": 5, "extra high": 5, "max": 8}
+PNG = b"\x89PNG\r\n\x1a\n"
 
 
 def field(text, label):
@@ -517,13 +448,19 @@ def raw(text, label):
     return m.group(1).strip() if m else ""
 
 
+def setv(text, label, value):
+    return re.sub(rf"^(- {re.escape(label)}[^:\n]*:).*$", lambda m: f"{m.group(1)} {value}".rstrip(), text, count=1, flags=re.M)
+
+
 def vendor(value):
     return first_word(value) if first_word(value) in ("claude", "codex") else ""
 
 
-def over_budget_yes(text):
-    m = re.search(r"Over budget\?[^:\n]*:[ \t]*(.*)$", text, re.M)
-    return bool(m) and "yes" in m.group(1).lower()
+def yes_no(text, label):
+    v = raw(text, label)
+    if {"yes", "no"} <= set(re.findall(r"[a-z]+", v.lower())):
+        return ""
+    return first_word(v) if first_word(v) in ("yes", "no") else ""
 
 
 def stage_of(text):
@@ -535,34 +472,44 @@ def set_stage(path, new):
     path.write_text(re.sub(r"^- Stage: \w+", f"- Stage: {new}", path.read_text(encoding="utf-8"), count=1, flags=re.M), encoding="utf-8")
 
 
-def table_rows(text, heading):
+def cells(line):
+    """A table row's cells. A pipe written \\| belongs to its cell and is kept as written."""
+    return [c.strip() for c in re.split(r"(?<!\\)\|", re.sub(r"(?<!\\)\|$", "", line.strip()[1:]))]
+
+
+def table_rows(text, heading, one=False):
+    """Rows up to the next heading; with one, up to the end of the first table, for files with several tables in a section."""
     part = text.split(heading, 1)
     if len(part) < 2:
         return []
-    rows = []
-    for line in part[1].splitlines()[1:]:
+    rows, started = [], heading.startswith("|")
+    lines = part[1].splitlines()[1:]
+    for n, line in enumerate(lines):
         if line.startswith("#"):
             break
-        if line.startswith("|") and not line.startswith("|-"):
-            rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+        if line.startswith("|"):
+            if one and started and n + 1 < len(lines) and lines[n + 1].startswith("|-"):
+                break
+            started = True
+            if not line.startswith("|-"):
+                rows.append(cells(line))
+        elif started and one and line.strip():
+            break
     # A heading such as "### Effort log" sits above the table, so the header row is in rows.
     # A heading such as "| ID | Level" is the start of the header row itself, so it is not.
     return rows if heading.startswith("|") else rows[1:]
 
 
 def put_rows(text, header, rows):
-    """Replace the data rows of the table whose header line starts with header."""
+    """Replace the data rows of the table whose header line starts with header, a row after a blank line too, as table_rows reads them."""
     lines = text.split("\n")
     i = next(n for n, line in enumerate(lines) if line.startswith(header))
-    j = i + 2
-    while j < len(lines) and lines[j].startswith("|"):
+    j = end = i + 2
+    while j < len(lines) and (not lines[j].strip() or lines[j].startswith("|")) and not (j + 1 < len(lines) and lines[j + 1].startswith("|-")):
         j += 1
-    lines[i + 2:j] = ["| " + " | ".join(r) + " |" for r in rows]
+        end = j if lines[j - 1].startswith("|") else end
+    lines[i + 2:end] = ["| " + " | ".join(r) + " |" for r in rows]
     return "\n".join(lines)
-
-
-def effort_total(cycle_text):
-    return sum(int(r[-1]) for r in table_rows(cycle_text, "### Effort log") if r and r[-1].isdigit())
 
 
 def number(text):
@@ -570,30 +517,26 @@ def number(text):
     return int(m.group()) if m else 0
 
 
-def cycle_budget(cycle_text, default):
-    """The cycle's own "Effort budget for this cycle" when the line starts with a number, else the product default."""
-    m = re.match(r"\s*(\d+)", field(cycle_text, "Effort budget for this cycle"))
-    return int(m.group(1)) if m else default
-
-
 def items(p):
     """Every tracked item of a product: (kind, id, path, stage-or-status)."""
-    out = []
-    for d in sorted((p / "cycles").glob("*-C[0-9]*")):
+    out, named = [], set()
+    for f in sorted((p / "items").glob("*.md")) if (p / "items").exists() else []:
+        t = f.read_text(encoding="utf-8")
+        named |= set(re.findall(r"[A-Z]+-IN-\d+", raw(t, "From")))
+        out.append(("item", re.search(r"[A-Z]+-\d+", f.name).group(), f, stage_of(t)))
+    for d in sorted((p / "cycles").glob("*-C[0-9]*")) if (p / "cycles").exists() else []:
         if d.is_dir() and (d / "cycle.md").exists():
             out.append(("cycle", re.search(r"[A-Z]+-C\d+", d.name).group(), d, stage_of((d / "cycle.md").read_text(encoding="utf-8"))))
-    for f in sorted((p / "fast-lane").glob("*.md")):
+    for f in sorted((p / "fast-lane").glob("*.md")) if (p / "fast-lane").exists() else []:
         out.append(("fast lane", re.search(r"[A-Z]+-\d+", f.name).group(), f, stage_of(f.read_text(encoding="utf-8"))))
-    for f in sorted((p / "simple").glob("*.md")) if (p / "simple").exists() else []:
-        out.append(("simple", re.search(r"[A-Z]+-\d+", f.name).group(), f, stage_of(f.read_text(encoding="utf-8"))))
     for f in sorted((p / "prototypes").glob("*.md")) if (p / "prototypes").exists() else []:
         out.append(("prototype", re.search(r"[A-Z]+-P-\d+", f.name).group(), f, stage_of(f.read_text(encoding="utf-8"))))
     for f in sorted((p / "incidents").glob("*.md")) if (p / "incidents").exists() else []:
         out.append(("incident", re.search(r"[A-Z]+-INC-\d+", f.name).group(), f, field(f.read_text(encoding="utf-8"), "Status") or "open"))
-    for f in sorted((p / "intake").glob("*.md")):
-        t = f.read_text(encoding="utf-8")
-        state = "routed" if ticked(t, "Owner confirmed the route") else "open"
-        out.append(("intake", re.search(r"[A-Z]+-IN-\d+", f.name).group(), f, state))
+    for f in sorted((p / "intake").glob("*.md")) if (p / "intake").exists() else []:
+        t, iid = f.read_text(encoding="utf-8"), re.search(r"[A-Z]+-IN-\d+", f.name).group()
+        state = "routed" if ticked(t, "Owner confirmed the route") else "moved" if iid in named else "open"
+        out.append(("intake", iid, f, state))
     return out
 
 
@@ -604,6 +547,12 @@ def find_item(slug, item_id):
             return p, kind, path
     fail(f"No item {item_id} in products/{slug}/.")
 
+
+def owner_of(p):
+    return field((p / "overview.md").read_text(encoding="utf-8"), "Owner")
+
+
+# 5.x cycles and fast lane items finish on the 5.2.0 rules (archive/process-v5). Nothing creates new ones.
 
 def cycle_gate(d, current):
     c = (d / "cycle.md").read_text(encoding="utf-8")
@@ -683,48 +632,313 @@ def fast_gate(f, current):
     return bad
 
 
-def intake_points(t):
-    m = re.search(r"Points \(higher\):[ \t]*(\d+)", t)
-    return int(m.group(1)) if m else 0
+# Items (process/1-item.md): design, build, ship, done, or stopped. The checks for leaving each stage live here.
+
+ITEM_STAGES = ["design", "build", "ship", "done", "stopped"]
+POINTS = [1, 2, 3, 5, 8, 13]
+SMALL = 3
+QUESTIONS, CRITERIA, VALUES = "| Owner question", "| ID | Criterion", "| Value | Where"
+STAGED = "| Deploy | Value"
+STAGED_TABLE = ("| Deploy | Value | Seen there | As expected there (can-deploy copies staging's here when production passes) |\n"
+                "|--------|-------|------------|-------------------------------------------------------------------------|\n")
+RUNS, CHANGED, REVIEWERS, FINDINGS = "| Date | Commit | Criterion", "| Test file", "| Reviewer (agent", "| ID | Hit"
+DIFFS, DEPLOYS, NAMED = "| Difference |", "| Deploy | Stage", "Can't be undone, named in the go"
+NOT_DONE = ("", "no", "not", "none", "n/a", "pending", "tbd", "todo", "unknown", "waiting", "later", "?")
+SECRETS = [
+    ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}")),
+    ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
+    ("API key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
+    ("Google key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
+    ("assigned secret", re.compile(r"(?i)\b(password|passwd|secret|api[_-]?key|access[_-]?key|token)\b\s*[:=]\s*['\"][^'\"\s]{8,}['\"]")),
+]
+ROLLBACK_BAD = re.compile(r"\b(fail\w*|did not|didn't|not work\w*|broke\w*)\b", re.I)
+DATA_LOST = re.compile(r"\b(fail\w*|did not|didn't|(data|rows?|fields?) ((was|were|is|are|got) )?lost|lost (data|rows?|fields?))\b", re.I)
+GIVEN_BAD = re.compile(r"\b(builder\W?s?|notes?|none|nothing)\b", re.I)
+TRIED_BAD = re.compile(r"\b(not run|not tried|none|nothing|skipped|did not|didn't|fail\w*)\b", re.I)
+EVAL_BAD = re.compile(r"\b(fail\w*|not|didn't)\b", re.I)
+COMMIT = re.compile(r"[0-9a-f]{7,40}")
+TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]+$|_test\.\w+$|\.(test|spec)\.\w+$")
+QUOTED = re.compile("[\"\u201c\u201d][^\"\u201c\u201d]+[\"\u201c\u201d]")
+DATE = re.compile(r"\b(\d{4}-\d\d-\d\d)(?!\d)(?:[ T](\d\d:\d\d)(?!\d))?")
+STAMP = re.compile(r"\b\d{4}-\d\d-\d\d \d\d:\d\d\b")
+OPEN_ANSWER = ("", "pending", "tbd", "todo", "unknown", "waiting", "later", "?")
+ROLES = ("bridge", "scout", "maker", "attacker", "devops")
 
 
-def simple_intake_gaps(t):
-    bad = []
-    if first_word(field(t, "Lane")) != "simple":
-        bad.append(f"section 3: Lane is '{field(t, 'Lane') or 'empty'}', not simple")
-    pts = intake_points(t)
-    if not 5 <= pts <= 8:
-        bad.append(f"section 3: Points is {pts or 'empty'}; the simple lane takes 5 to 8 points")
-    bad += [f"section 3a: a person ticks '{line}'" for line in SIMPLE_CHECK if not ticked(t, line)]
-    if not field(t, "Ticked by"):
-        bad.append("section 3a: 'Ticked by' needs the name of the person who ticked the lane check")
-    score = re.search(r"Final score:[ \t]*(\d+)", t)
-    if not score or int(score.group(1)) > 3:
-        bad.append("section 2b: the simple lane needs a final ambiguity score of 3 or less")
-    if not ticked(t, "Owner confirmed the route"):
-        bad.append("section 5: the owner ticks 'Owner confirmed the route and delegation'")
-    return bad
-
-
-def simple_name(f):
+def item_name(f):
     return re.match(r"\d{4}-\d\d-\d\d-[A-Z]+-\d+-(.+)\.md$", f.name).group(1)
 
 
-def simple_tree(slug, f, item_id):
-    return work_root() / "worktrees" / slug / f"{item_id}-{simple_name(f)}"
+def item_tree(slug, f, item_id):
+    return work_root() / "worktrees" / slug / f"{item_id}-{item_name(f)}"
 
 
-def simple_budget(p):
-    return number(field((p / "overview.md").read_text(encoding="utf-8"), "Effort budget per simple lane item")) or SIMPLE_BUDGET
+def new_item(slug, name, points=None, undo=None):
+    p, code = product(slug)
+    short(name)
+    if undo not in (None, "can-undo"):
+        fail("The last word is can-undo, and only when the item can be undone (no money, personal data, security settings or data migration). Leave it out otherwise.")
+    if points is not None and number(points) >= 21:
+        fail("21 points is too big to see clearly: split it into items of 13 points or less first (process/1-item.md).")
+    if points is not None and (not points.isdigit() or int(points) not in POINTS):
+        fail("Points must be 1, 2, 3, 5, 8 or 13. Leave them out when design will set them.")
+    f, iid = make_item(p, code, name, {**({"Points": points} if points else {}), **({"Can be undone": "yes"} if undo else {})})
+    print(f"Created {f.relative_to(ROOT).as_posix()} at {stage_of(f.read_text(encoding='utf-8'))}. Next: process/1-item.md.")
+
+
+def make_item(p, code, name, lines):
+    iid = f"{code}-{next_backlog_number(p, code):03d}"
+    (p / "items").mkdir(exist_ok=True)
+    f = p / "items" / f"{TODAY}-{iid}-{short(name)}.md"
+    s = stamp((ROOT / "templates" / "item.md").read_text(encoding="utf-8")).replace("<short title>", f"{iid} {name}")
+    for label, value in {"Date": TODAY, "Owner": owner_of(p), **lines}.items():
+        s = setv(s, label, value)
+    if 0 < number(lines.get("Points")) <= SMALL and lines.get("Can be undone") == "yes":
+        s = re.sub(r"^- Stage: \w+", "- Stage: build", s, count=1, flags=re.M)
+    f.write_text(s, encoding="utf-8")
+    return f, iid
+
+
+def item_rows(t, header):
+    return table_rows(t, header, one=True)
+
+
+def has_table(t, header):
+    return any(line.startswith(header) for line in t.split("\n"))
 
 
 def criteria(t):
-    return [(r + [""] * 6)[:6] for r in table_rows(t, "| ID | Criterion")]
+    return [(r + [""] * 6)[:6] for r in item_rows(t, CRITERIA)]
 
 
-def criteria_gaps(t):
+def wide(t):
+    """Rows of the expected values and criteria with more cells than their table: a bare pipe, whose text would be cut when a script writes the row."""
+    return [f"{r[0]}: its row has more cells than the table: write a pipe inside a cell as \\|" for head, n in ((VALUES, 5), (CRITERIA, 6)) for r in item_rows(t, head) if len(r) > n]
+
+
+def proved_commit(t):
+    """The one commit every criterion passed on, or ''."""
     rows = criteria(t)
-    bad = [] if 2 <= len(rows) <= 6 else [f"acceptance criteria: {len(rows)} listed; the simple lane needs 2 to 6"]
+    commits = {r[5] for r in rows}
+    return commits.pop() if rows and len(commits) == 1 and all(r[4].lower() == "pass" for r in rows) else ""
+
+
+def same(a, b):
+    return bool(a and b and len(a) >= 7 and len(b) >= 7 and (a.startswith(b) or b.startswith(a)))
+
+
+def owners_words(p, v):
+    """An approval counts only as the owner's words in one pair of quotes, with none inside, and outside it their name and one real date, not in the future."""
+    owner, rest = owner_of(p).strip().lower(), QUOTED.sub(" ", v or "")
+    if len(re.findall("[\"\u201c\u201d]", v or "")) != 2:
+        return False
+    dates = [m.group() for m in DATE.finditer(rest)]
+    at = when(dates[0], start=True) if len(dates) == 1 else None
+    return bool(owner and at and at <= now() and re.search(rf"(?<!\w){re.escape(owner)}(?!\w)", rest.lower()))
+
+
+def plan_switch(p):
+    """'' when the owner turned the product's plan approval off, or why it asks. Empty, unclear or unsigned means ask."""
+    lines = re.findall(r"^- Plan approval\b[^:\n]*:[ \t]*(.*)$", (p / "overview.md").read_text(encoding="utf-8"), re.M)
+    if len(lines) > 1:
+        return "Plan approval is ask: the overview has more than one 'Plan approval' line, which is unclear"
+    v = lines[0].strip() if lines else ""
+    if not re.match(r"off\b", v.lower()):
+        return "Plan approval is ask"
+    if re.search(r"[a-z0-9]", DATE.sub(" ", QUOTED.sub(" ", v)).lower()[3:].replace(owner_of(p).strip().lower() or "\0", " ")):
+        return "Plan approval is ask: the line says more than off, the owner's words in quotes, their name and when, which is unclear"
+    return "" if owners_words(p, v) else ("Plan approval is ask: off counts only with the owner's words in one pair of quotes, with none inside, "
+                                          "and outside it their name and a real date, not in the future")
+
+
+def when(v, start=False):
+    """The first date in v with its time; a date alone counts as the end of that day, or its start for when a switch was turned off."""
+    m = DATE.search(v or "")
+    if not m:
+        return None
+    try:
+        if m.group(2):
+            return datetime.datetime.strptime(f"{m.group(1)} {m.group(2)}", WHEN)
+        day = datetime.datetime.strptime(m.group(1), "%Y-%m-%d")
+    except ValueError:
+        return None
+    return day if start else day.replace(hour=23, minute=59)
+
+
+def plan_gaps(p, t):
+    """The plan approval: the owner's words, or off when the product's plan approval is off and the item can be undone."""
+    v = raw(t, "Plan approved")
+    if re.match(r"off\b", v.lower()):
+        why = plan_switch(p)
+        if why:
+            return [f"Plan approved is off, but {why}: the owner approves the plan, in their words in quotes, with their name and when"]
+        if yes_no(t, "Can be undone") != "yes":
+            return ["Plan approved is off, but it can't be undone, so the owner approves its plan (process/1-item.md, Plan approval switch)"]
+        return []
+    if not owners_words(p, v):
+        return ["Plan approved: the owner's words in one pair of quotes, their name and when; or off, when the product's plan approval is off and it can be undone"]
+    return []
+
+
+def beyond_gaps(p, t):
+    v = raw(t, "Beyond the plan")
+    if not v or re.match(r"none\b", v.lower()) or owners_words(p, v):
+        return []
+    return [f"Beyond the plan: '{v[:60]}' is work the approved plan doesn't cover; the owner's words in quotes, their name and when, or take it out"]
+
+
+def two_builds(t):
+    return yes_no(t, "Can be undone") == "no" or yes_no(t, "Right answer unclear") == "yes"
+
+
+def second_build(t):
+    """The Second build line: (vendor, branch, commit)."""
+    v = raw(t, "Second build")
+    words = [w.strip(",;.") for w in v.split()]
+    commits = [w for w in words if COMMIT.fullmatch(w)]
+    return vendor(v), next((w for w in words if "/" in w), ""), commits[-1] if commits else ""
+
+
+def safe_at(t):
+    """The commit DevOps said safe at, or '': not safe, empty, no commit, or not rollback, backup, order and timing, then '; who, when'."""
+    m = re.match(r"safe\b.*?\bat ([0-9a-f]{7,40})\b(.*);([^;]*)$", raw(t, "Safety check").lower())
+    if not m or not all(re.search(rf"\b{w}\b", m.group(2)) for w in ("rollback", "backup", "order", "timing")) \
+            or not when(m.group(3)) or not re.search(r"[a-z]{2,}", DATE.sub(" ", m.group(3))):
+        return ""
+    return m.group(1)
+
+
+def not_safe(t):
+    return bool(re.match(r"not safe\b", raw(t, "Safety check").lower()))
+
+
+def hits(t):
+    """Each hit's row: ID, hit, where, serious, failing test, found on, fixed in, the owner's call."""
+    return [(r + [""] * 8)[:8] for r in item_rows(t, FINDINGS) if any(r)]
+
+
+def serious(r):
+    """Only the attacker sets it; empty counts as serious."""
+    return first_word(r[3]) != "no"
+
+
+def owner_call(p, cell):
+    """The owner's call in a hit's own row, for that hit only: (accept, fix more or '', when they said fix more). The cell holds one call or
+    several, `;` between them, each as `fix more: "their words", <owner>, <when>`; the last one holds, and anything else in it is no call."""
+    owner = owner_of(p).strip()
+    one = rf"(accept|fix more)\s*:?\s*{QUOTED.pattern}\s*,\s*{re.escape(owner)}\s*,\s*{DATE.pattern}"
+    calls = re.findall(one, cell, re.I) if owner and re.fullmatch(rf"{one}(\s*;\s*{one})*", cell.strip(), re.I) else []
+    at = [when(f"{day} {time}".strip(), start=True) for kind, day, time in calls]
+    if not calls or not all(a and a <= now() for a in at):
+        return "", set()
+    return calls[-1][0].lower(), {a for (kind, day, time), a in zip(calls, at) if kind.lower() == "fix more"}
+
+
+def fixed_on(wt, tip):
+    """Whether a hit's row is fixed: Fixed in is a commit on the item's branch, up to tip, and later than Found on."""
+    later = lambda a, b: git_ok(wt, "merge-base", "--is-ancestor", a, b)
+    return lambda r: bool(COMMIT.fullmatch(r[5]) and COMMIT.fullmatch(r[6]) and later(r[6], tip) and later(r[5], r[6]) and not later(r[6], r[5]))
+
+
+def fixed_logged(f, iid):
+    """The same where there is no branch to look at (go, inbox, send-back): the fix is the one prove or advance last confirmed with git."""
+    log = read_serious(f, iid)
+    return lambda r: bool(r[6] and log.get(r[0], ["", ""])[1] == r[6])
+
+
+def round_state(p, f, iid, t, fixed=None):
+    """(round, rounds allowed, open serious hits). A hit is open until it is fixed or, after round 2, the owner accepts it in its own row;
+    one that was serious and is gone or lowered is open too."""
+    rows, rnd = hits(t), number(raw(t, "Round"))
+    fixed = fixed or fixed_logged(f, iid)
+    calls = [owner_call(p, r[7]) for r in rows]
+    open_ = [r[0] or "no ID" for r, (kind, _) in zip(rows, calls) if serious(r) and not fixed(r) and not (kind == "accept" and rnd >= 2)]
+    open_ += [i for i in read_serious(f, iid) if not any(r[0] == i and serious(r) for r in rows)]
+    return rnd, 2 + len(set().union(*(more for _, more in calls))), open_
+
+
+def owner_decides(p, f, iid, t, fixed=None):
+    """Why the owner decides on the attack now, or '': past the rounds allowed, or a serious hit open after the last of them."""
+    rnd, allowed, open_ = round_state(p, f, iid, t, fixed)
+    if rnd > allowed:
+        return f"the review went past {allowed} rounds ({rnd})"
+    return f"a serious hit is open after round {rnd}" if rnd >= 2 and rnd == allowed and open_ else ""
+
+
+def read_serious(f, iid):
+    """Hits that were ever serious: {ID: [Found on, Fixed in once git confirmed it]}."""
+    log = f.parent / f"{iid}-proof" / "serious.log"
+    return {i: [at, fix] for i, at, fix in ((line + "\t\t").split("\t")[:3] for line in log.read_text(encoding="utf-8").splitlines() if line.strip())} if log.is_file() else {}
+
+
+def serious_log(f, iid, rows, fixed=None):
+    """Add the serious hits to the log, and with fixed (fixed_on, the item's branch at hand) each fix git confirms, or none. The attacker sets serious and Found on; nobody lowers, removes
+    or redates them afterwards, and no step back clears them."""
+    was = read_serious(f, iid)
+    new = {**was, **{r[0]: [was.get(r[0], [""])[0] or r[5], (r[6] if fixed(r) else "") if fixed else was.get(r[0], ["", ""])[1]] for r in rows if r[0] and serious(r)}}
+    if new != was:
+        log = f.parent / f"{iid}-proof" / "serious.log"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text("".join("\t".join([i, *v]).rstrip() + "\n" for i, v in sorted(new.items())), encoding="utf-8")
+    return was
+
+
+def round_log(f, iid, t):
+    """Each round and the commit it reviewed, as scripts saw them: a new commit reviewed is a new round, and the round never goes down."""
+    log = f.parent / f"{iid}-proof" / "rounds.log"
+    seen = dict(re.findall(r"^round (\d+) at (\S+)$", log.read_text(encoding="utf-8"), re.M)) if log.is_file() else {}
+    rnd, rc = number(raw(t, "Round")), raw(t, "Commit reviewed")
+    top = max((int(n) for n in seen), default=0)
+    if rnd and rnd < top:
+        return [f"Round {rnd}: round {top} reviewed {seen[str(top)]} already, and the round never goes down"]
+    if rnd and str(rnd) in seen and not same(seen[str(rnd)], rc):
+        return [f"Round {rnd}: round {rnd} reviewed {seen[str(rnd)]}; a new commit reviewed ({rc or 'empty'}) is round {top + 1}, "
+                "and past round 2 only after the owner's call"]
+    if rnd and COMMIT.fullmatch(rc) and str(rnd) not in seen:
+        log.parent.mkdir(exist_ok=True)
+        with log.open("a", encoding="utf-8") as out:
+            out.write(f"round {rnd} at {rc}\n")
+    return []
+
+
+def fresh_attack(f, iid):
+    """A step back clears the attack, so its rounds start again; the serious hits stay."""
+    (f.parent / f"{iid}-proof" / "rounds.log").unlink(missing_ok=True)
+
+
+def open_questions(t):
+    return [r[0] for r in item_rows(t, QUESTIONS) if r and r[0] and (len(r) < 2 or first_word(r[1]) in OPEN_ANSWER)]
+
+
+def design_gaps(p, t):
+    """What design must hold before build; build checks it again, so an item that started at build meets it too."""
+    bad, pts = [], number(raw(t, "Points"))
+    if pts >= 21:
+        bad.append(f"Points is {pts}: split it into items of 13 points or less first")
+    elif pts not in POINTS:
+        bad.append("Points: 1, 2, 3, 5, 8 or 13")
+    for label in ("Can be undone", "Right answer unclear", "Schema changes", "Output comes from a model"):
+        if not yes_no(t, label):
+            bad.append(f"{label}: yes or no")
+    if not raw(t, "Check-ins").lower().startswith(("at the end", "along the way")):
+        bad.append("Check-ins: at the end, or along the way when the requester asks")
+    if not raw(t, "Request"):
+        bad.append("Request: the request, copied word for word")
+    if not raw(t, "Sharpened request"):
+        bad.append("Sharpened request and plan: what will be built and how, the request made deeper, not bigger (rules/sharpen.md)")
+    if not raw(t, "Studied first"):
+        bad.append("Studied first: the real code path, data or screen looked at before the criteria")
+    if not raw(t, "Reference to compare with"):
+        bad.append("Reference to compare with: a real thing to compare the result with (at 3 points or less, the current behaviour)")
+    bug = raw(t, "Bug fix test")
+    if first_word(bug) in NOT_DONE and first_word(bug) != "none":
+        bad.append("Bug fix test: the command that runs a bug fix's new test, or none")
+    bad += [f"open owner question: {q}" for q in open_questions(t)]
+    rows = criteria(t)
+    if not rows:
+        bad.append("acceptance criteria: at least one, as Given / When / Then with a proof kind")
     ids = [r[0] for r in rows]
     for r in rows:
         if not re.fullmatch(r"[A-Za-z0-9]+", r[0]) or ids.count(r[0]) > 1:
@@ -733,96 +947,664 @@ def criteria_gaps(t):
             bad.append(f"{r[0]}: Given / When / Then: the criterion needs all three")
         if r[2].lower() not in PROOF_KINDS:
             bad.append(f"{r[0]}: proof kind must be screenshot or output, not '{r[2]}'")
+    values = [(r + [""] * 5)[:5] for r in item_rows(t, VALUES) if r and r[0]]
+    if not values:
+        bad.append("expected real values: at least one value, where it is read and what is expected after deploy")
+    bad += [f"expected real value {r[0]}: where it is read and what is expected" for r in values if not (r[1] and r[2])]
+    names = [" ".join(r[0].lower().split()) for r in values]
+    bad += [f"expected real value {r[0]}: two expected values share this name; give each its own" for n, r in enumerate(values) if names[n] in names[:n]]
+    return bad + wide(t) + beyond_gaps(p, t) + plan_gaps(p, t)
+
+
+def second_gaps(t, wt, head, bv, branch, base):
+    """Two builds: a second Maker from another vendor, on its own branch, blind to the first. Its branch never merges."""
+    if not raw(t, "Second build"):
+        return ["Second build: two builds are needed (it can't be undone, or the right answer is unclear): the second Maker's agent, model, branch and commit"]
+    sv, sb, sc = second_build(t)
+    bad = []
+    if not sv or sv == vendor(raw(t, "Builder")) or not bv:
+        bad.append("Second build: from another vendor than the builder (Claude or Codex first)")
+    if not sb or sb == branch:
+        bad.append("Second build: its own branch, never the first build's")
+    if not sc:
+        bad.append("Second build: the commit of the second build")
+    elif head and not git_ok(wt, "cat-file", "-e", f"{sc}^{{commit}}"):
+        bad.append(f"Second build: commit {sc} is not in the worktree's repository: fetch its branch")
+    elif head and (git_ok(wt, "merge-base", "--is-ancestor", sc, "HEAD") or git_ok(wt, "merge-base", "--is-ancestor", "HEAD", sc)):
+        bad.append(f"Second build: {sc} and the first build {head} are not blind to each other (one holds the other's commit)")
+    elif head:
+        ref = next((r for r in (f"refs/heads/{sb}", f"refs/remotes/origin/{sb}") if sb and git_ok(wt, "rev-parse", "--verify", "-q", f"{r}^{{commit}}")), None)
+        main = default_ref(wt, base)
+        if not ref:
+            bad.append(f"Second build: no branch {sb or '(none named)'} in the worktree's repository: fetch the second Maker's branch")
+        elif not git_ok(wt, "merge-base", "--is-ancestor", sc, ref):
+            bad.append(f"Second build: {sc} is not on {sb}")
+        elif main and git_ok(wt, "merge-base", "--is-ancestor", sc, main):
+            bad.append(f"Second build: {sc} is on {base}, so it is not a build of its own")
+        elif main and git_ok(wt, "diff", "--quiet", subprocess.run(["git", "merge-base", sc, main], cwd=wt, capture_output=True, text=True).stdout.strip() or sc, sc):
+            bad.append(f"Second build: {sc} changes nothing from {base}, so it is not a build of its own")
     return bad
 
 
-def failed_twice(t):
-    fails = [r[2] for r in table_rows(t, "### Prove runs") if len(r) >= 4 and r[3].lower() == "fail"]
-    return sorted({c for c in fails if fails.count(c) >= 2})
+def compare_gaps(t, wt, head):
+    """The same real inputs through the old and new version, and both builds when there are two; each difference intended or fixed."""
+    v, bad = raw(t, "Compared"), []
+    if first_word(v) in NOT_DONE:
+        bad.append("Compared: the same real inputs (a masked copy, never committed) through the old and new version, and through both builds when there are two; "
+                   "or nothing to compare, with the reason")
+    elif v.lower().startswith("nothing to compare"):
+        rest = re.sub(r"nothing to compare|no old version", " ", v.lower())
+        if two_builds(t):
+            bad.append("Compared: two builds always compare: run the same real inputs through both, and through the old version when there is one")
+        elif "no old version" not in v.lower() or len(re.findall(r"[a-z]+", rest)) < 3:
+            bad.append("Compared: nothing to compare is allowed only for one build with no old version and the reason: 'nothing to compare: no old version, <why>'")
+    for r in [(r + [""] * 4)[:4] for r in item_rows(t, DIFFS) if r and any(c.strip() for c in r)]:
+        kind = first_word(r[2])
+        if kind == "intended" and first_word(r[3]) not in NOT_DONE:
+            continue
+        if kind == "fixed" and COMMIT.fullmatch(r[3]) and head and git_ok(wt, "merge-base", "--is-ancestor", r[3], "HEAD"):
+            continue
+        bad.append(f"difference '{r[0] or r[1]}': unexplained: intended, with the plan line or owner answer that says so, or fixed, with the commit of the fix on this branch")
+    return bad
 
 
-def simple_gate(f, current, tree=None):
-    t = f.read_text(encoding="utf-8")
-    slug, item_id = f.parent.parent.name, re.search(r"[A-Z]+-\d+", f.name).group()
-    if current == "intake":
-        bad = criteria_gaps(t)
-        if not (ticked(t, "Criteria approved") and field(t, "Criteria approved by")):
-            bad.append("a person approves the criteria: tick 'Criteria approved' and write their name after 'Criteria approved by'")
-        pts = number(field(t, "Points"))
-        if not 5 <= pts <= 8:
-            bad.append(f"Points is {pts or 'empty'}; the simple lane takes 5 to 8 (over 8: escalate)")
-        return bad + [f"lane check not ticked: {line}" for line in SIMPLE_CHECK if not ticked(t, line)]
-    if current == "build":
-        return [] if vendor(raw(t, "Builder")) else ["name the Builder: Claude or Codex, then model and effort (process/3-delegate.md)"]
-    if current == "prove":
-        bad = [f"{c} failed twice, on different commits: move it to a full cycle with 'python3 -I tools/spiral.py escalate {slug} {item_id}'" for c in failed_twice(t)]
-        proof = f.parent / f"{item_id}-proof"
-        rows = criteria(t)
-        for r in rows:
-            if r[4].lower() != "pass":
-                bad.append(f"{r[0]}: no passing run; run 'python3 -I tools/spiral.py prove {slug} {item_id}'")
-            elif not (f.parent / r[3]).is_file():
-                bad.append(f"{r[0]}: proof file '{r[3]}' is missing")
-        commits = {r[5] for r in rows}
-        commit = commits.pop() if len(commits) == 1 else ""
-        if not commit:
-            bad.append("the criteria did not all run on one commit: run prove again")
-        wt = Path(tree) if tree else simple_tree(slug, f, item_id)
-        head = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip() if wt.is_dir() else ""
-        if not head:
-            bad.append(f"No worktree at {wt}: pass the worktree path: advance {slug} {item_id} <worktree>")
-        elif commit and head != commit:
+def bug_gaps(f, t, iid, commit, branch):
+    """A bug fix's new test failed on the commit before the fix and passes at it, and the attacker says it failed because of the bug."""
+    cmd = raw(t, "Bug fix test")
+    if not cmd or re.match(r"none\b", cmd.lower()):
+        return [f"Bug fix test: {branch} is a fix, so name the command that runs its new test"] if branch.startswith("fix/") else []
+    log = f.parent / f"{iid}-proof" / "bug-fix-test.log"
+    text = header(log)
+    before = re.search(r"^Exit code before the fix: (-?\d+)$", text, re.M)
+    bad = []
+    if not (commit and text.startswith(f"Commit: {commit}\n") and f"\nCommand: {cmd}\n" in text and before and int(before.group(1)) != 0
+            and "\nExit code at the fix: 0\n" in text):
+        bad.append(f"Bug fix test: no run of '{cmd}' on {commit or 'the proved commit'} that failed on the commit before the fix and passes at the fix: run prove again")
+    if first_word(raw(t, "Failed because of the bug")) != "yes":
+        bad.append("Failed because of the bug: the attacker's yes that the new test failed on the commit before the fix because of the bug, not an import or a crash")
+    return bad
+
+
+def header(log):
+    """A log's header, before its first blank line: what prove ran and its exit codes, never the output that follows."""
+    return log.read_text(encoding="utf-8", errors="replace").split("\n\n", 1)[0] + "\n" if log.is_file() else ""
+
+
+def proof_gaps(p, f, t):
+    """Every criterion passed on the commit in its row, by the acceptance test command as it is set now, read from prove's exit codes."""
+    slug, iid, bad = p.name, re.search(r"[A-Z]+-\d+", f.name).group(), []
+    ov = (p / "overview.md").read_text(encoding="utf-8")
+    rows = criteria(t)
+    need = 3 if yes_no(t, "Output comes from a model") == "yes" else 2
+    for r in rows:
+        ext = PROOF_KINDS.get(r[2].lower(), "")
+        want, log = f"{iid}-proof/{r[0]}{ext}", f.parent / f"{iid}-proof" / f"{r[0]}.log"
+        text = header(log)
+        codes = re.search(r"^Exit codes: ([-\d ]+)$", text, re.M)
+        passes = codes.group(1).split() if codes else []
+        shot = f.parent / want
+        real = shot.is_file() and (ext != ".png" or shot.read_bytes()[:8] == PNG)
+        if r[4].lower() != "pass":
+            bad.append(f"{r[0]}: no passing run; run 'python3 -I tools/spiral.py prove {slug} {iid}'")
+        elif r[3] != want or not real or not passes or not text.startswith(f"Criterion: {r[0]}\nText: {r[1]}\nCommit: {r[5]}\nCommand: {raw(ov, 'Acceptance test command')}\n"):
+            bad.append(f"{r[0]}: proof file '{r[3]}' is not the one prove made on {r[5] or 'this commit'} with the acceptance test command as it is set now: run prove again")
+        elif len(passes) < need or set(passes) != {"0"}:
+            bad.append(f"{r[0]}: proved with exit codes {' '.join(passes)}; it needs {need} passes in a row on one commit: run prove again")
+    return bad
+
+
+def build_gaps(p, f, t, tree=None):
+    slug, iid = p.name, re.search(r"[A-Z]+-\d+", f.name).group()
+    pts, undo, bv = number(raw(t, "Points")), yes_no(t, "Can be undone"), vendor(raw(t, "Builder"))
+    bad, ov = design_gaps(p, t), (p / "overview.md").read_text(encoding="utf-8")
+    if not bv:
+        bad.append("Builder: Claude or Codex, then model and effort (process/agents.md)")
+    if pts > SMALL and not raw(t, "Rough version shown"):
+        bad.append("Rough version shown to the owner: what was shown, where and when")
+    bad += proof_gaps(p, f, t)
+    rows = criteria(t)
+    commits = {r[5] for r in rows}
+    commit = commits.pop() if len(commits) == 1 else ""
+    if rows and not commit:
+        bad.append("the criteria did not all run on one commit: run prove again")
+    wt = Path(tree) if tree else item_tree(slug, f, iid)
+    head = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip() if wt.is_dir() else ""
+    changed, branch = [], ""
+    if not head:
+        bad.append(f"No worktree at {wt}: pass the worktree path: advance {slug} {iid} <worktree>")
+    else:
+        if commit and head != commit:
             bad.append(f"the worktree is at {head}, not the proved commit {commit}: run prove again")
-        review = proof / "review.md"
-        if not review.exists():
-            bad.append(f"{item_id}-proof/review.md: no code review yet (process/simple-lane.md)")
-        else:
-            rt = review.read_text(encoding="utf-8")
-            rc = field(rt, "Commit reviewed")
-            if not commit or len(rc) < 7 or not (rc.startswith(commit) or commit.startswith(rc)):
-                bad.append(f"review.md: the commit reviewed ({rc or 'empty'}) is not the proved commit ({commit or 'none'})")
-            rv, bv = vendor(raw(rt, "Reviewer")), vendor(raw(t, "Builder"))
-            if not rv or not bv or rv == bv:
-                bad.append("review.md: the reviewer must be from the other vendor than the builder (Claude or Codex, process/3-delegate.md)")
-            open_ = [r[0] for r in table_rows(rt, "| ID | Finding") if len(r) >= 5 and r[0] and not r[3].lower().startswith("no") and not r[4].lower().startswith("yes")]
-            if open_:
-                bad.append("review.md: blocking findings not marked fixed: " + ", ".join(open_))
-        if not number(field(t, "Actual points")):
-            bad.append("Actual points: the builder records them")
-        return bad
-    if current == "look":
-        return [] if field(t, "Looked at and merged by") else ["a person's name after 'Looked at and merged by': they check each criterion against its proof and merge"]
-    if current == "ship":
-        bad = [] if ticked(t, "Rollback tried") else ["tick 'Rollback tried' after a person turned the flag off once and the feature went away"]
-        return bad + ([] if field(t, "Flag on for everyone") else ["'Flag on for everyone' needs the date"])
-    return [f"already {current}"]
+        branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip()
+        if branch.startswith("spike/"):
+            bad.append(f"the worktree is on {branch}: a prototype's spike branch never proves or merges; build on the item's own branch")
+        if branch and branch == second_build(t)[1]:
+            bad.append(f"the worktree is on {branch}, the second build's branch, which never proves or merges")
+        changed = scan_diff(wt, field(ov, "Default branch") or "main")[2]
+    scan = raw(t, "Secret scan")
+    log = f.parent / f"{iid}-proof" / "secret-scan.log"
+    logged = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+    if commit and not (logged.startswith(f"Commit: {commit}\n") and logged.rstrip().endswith("\n\nclean")):
+        scan = f"the scan log {log.name} does not say clean at {commit}"
+    if not commit or not scan.startswith(f"clean at {commit}"):
+        bad.append(f"Secret scan: {scan or 'not run'}; prove scans the branch's diff and must find it clean on the proved commit")
+    blob = lambda c: (git("rev-parse", "--short=12", f"HEAD:{c}", cwd=wt) if git_ok(wt, "cat-file", "-e", f"HEAD:{c}") else "deleted") if head else ""
+    agreed = {r[0] for r in [(r + [""] * 4)[:4] for r in item_rows(t, CHANGED)] if r[0] and r[1] and first_word(r[2]) == "yes" and r[3] == blob(r[0])}
+    bad += [f"{c}: changed existing test needs its reason and the reviewer's yes on its current version (prove writes the version)" for c in sorted(set(changed) | {r[0] for r in item_rows(t, CHANGED) if r and r[0]}) if c not in agreed]
+    checked = header(f.parent / f"{iid}-proof" / "check.log")
+    if commit and not (checked.startswith(f"Commit: {commit}\n") and f"\nCommand: {raw(ov, 'Check command')}\n" in checked
+                       and "\nExit code: 0\n" in checked and "\nChanged tracked files: no\n" in checked):
+        bad.append(f"check command: '{raw(ov, 'Check command')}' did not pass on the proved commit {commit}, leaving tracked files as they were; "
+                   f"prove runs it (see {iid}-proof/check.log)")
+    bad += bug_gaps(f, t, iid, commit, branch)
+    if two_builds(t):
+        bad += second_gaps(t, wt, head, bv, branch, field(ov, "Default branch") or "main")
+    bad += compare_gaps(t, wt, head)
+    rb = raw(t, "Rollback tried")
+    if first_word(rb) in NOT_DONE or ROLLBACK_BAD.search(rb):
+        bad.append("Rollback tried: the date, how and the result of rolling it back once, and it worked")
+    ow = raw(t, "Old version wrote")
+    if yes_no(t, "Schema changes") == "yes" and (first_word(ow) in NOT_DONE or DATA_LOST.search(ow)):
+        bad.append("Old version wrote and no new data was lost: the schema changes, so write with the old version once and check nothing new is lost")
+    ev = raw(t, "Evals")
+    below = [m for m in re.finditer(r"(\d+(?:\.\d+)?)%? of (\d+(?:\.\d+)?)%?", ev) if float(m.group(1)) < float(m.group(2))]
+    if yes_no(t, "Output comes from a model") == "yes" and ("pass" not in re.findall(r"[a-z]+", ev.lower()) or EVAL_BAD.search(ev) or below):
+        bad.append("Evals: the output comes from a model, so the evals must pass (eval set version and result against its threshold, for example 'v3, 95% of 90% pass')")
+    gone = set(re.findall(r"D\d+", raw(t, "Rolled back in")))
+    if gone:
+        bad_commits = {c[:7] for d in deploy_rows(p) if d["Deploy"] in gone for c in (d.get("Commit", ""), d["commits"].get(iid, "")) if c}
+        if commit and commit[:7] in bad_commits:
+            bad.append(f"the proved commit {commit} is the one rolled back in {', '.join(sorted(gone))}: fix it on a new commit, then prove and review again")
+        if first_word(raw(t, "Lesson")) in NOT_DONE:
+            bad.append(f"Lesson: it was rolled back in {', '.join(sorted(gone))}; name the test or eval case that now holds its failing case")
+    rc = raw(t, "Commit reviewed")
+    if not commit or len(rc) < 7 or not (rc.startswith(commit) or commit.startswith(rc)):
+        bad.append(f"review: the commit reviewed ({rc or 'empty'}) is not the proved commit ({commit or 'none'})")
+    revs = [r for r in item_rows(t, REVIEWERS) if r and r[0] and vendor(r[0])]
+    if not bv or not any(vendor(r[0]) and vendor(r[0]) != bv for r in revs):
+        bad.append("review: at least one reviewer from the other vendor than the builder, in a new session (process/agents.md)")
+    if undo == "no" and len({" ".join(r[0].lower().replace(",", " ").split()) for r in revs}) < 3:
+        bad.append("review: the full review panel of 3 (process/agents.md) when it can't be undone")
+    if undo == "yes" and any(len(r) > 1 and first_word(r[1]) == "no" for r in revs):
+        bad.append("a reviewer says it can't be undone: mark 'Can be undone' no, and it waits for the owner to name it in a go")
+    for label, worse in (("Given to the reviewer", GIVEN_BAD), ("Tried and compared", TRIED_BAD)):
+        v = raw(t, label)
+        if not v or worse.search(v):
+            bad.append(f"{label}: the review records it ({'the request, plan, criteria, reference and commit, never the Maker notes' if worse is GIVEN_BAD else 'what the reviewer ran and compared'})")
+    if first_word(raw(t, "Cases listed before the diff")) in NOT_DONE:
+        bad.append("Cases listed before the diff: the attacker lists its own cases before it opens the diff or the Maker's tests, and says where they are")
+    rows = hits(t)
+    if any(not r[0] for r in rows):
+        bad.append("a hit with no ID: the attacker gives each hit its own ID")
+    bad += round_log(f, iid, t)
+    ids = [r[0] for r in rows]
+    bad += [f"{i}: two hits share this ID; the attacker gives each hit its own" for i in sorted({i for i in ids if ids.count(i) > 1})]
+    fixed = fixed_on(wt, "HEAD") if head else None
+    for i, (at, _) in sorted(serious_log(f, iid, rows, fixed).items()):
+        r = next((r for r in rows if r[0] == i), None)
+        if not r or not serious(r):
+            bad.append(f"{i} was serious: only the attacker sets it, and the Maker can't lower or remove it")
+        elif at and not (r[5] == at or same(r[5], at)):
+            bad.append(f"{i} was found on {at}: Found on stays as the attacker wrote it")
+    rnd, _, open_ = round_state(p, f, iid, t, fixed)
+    for r in rows:
+        if first_word(r[4]) in NOT_DONE:
+            bad.append(f"{r[0]}: a hit comes with a failing test (the test that fails because of it)")
+        if not COMMIT.fullmatch(r[5]):
+            bad.append(f"{r[0]}: Found on: the commit the attacker found it on")
+        if r[0] in open_:
+            bad.append(f"{r[0]}: serious and not fixed: Fixed in is '{r[6] or 'empty'}'; it takes the commit of the fix, on this branch and later than "
+                       "Found on, or after round 2 the owner's accept in its own row")
+    why = owner_decides(p, f, iid, t, fixed)
+    if not rnd:
+        bad.append("Round: 1 or 2")
+    elif why:
+        bad.append(f"{why}: the owner decides, in each hit's own row: accept or fix more, their words in quotes, their name and when "
+                   f"(`fix more: \"their words\", {owner_of(p)}, <date and time>`); or they send it back to design or stop it")
+    return bad
+
+
+def release_stages(p):
+    """The product's release stages: production, or staging then production. Anything else is left to a person, and says so."""
+    v = raw((p / "overview.md").read_text(encoding="utf-8"), "Release stages")
+    names = [x.strip().lower() for x in v.split(",")] if v else ["production"]
+    if names in (["production"], ["staging", "production"]):
+        return names, ""
+    return [], (f"products/{p.name}/overview.md: Release stages is '{v[:60]}', and agents release only 'production' or 'staging, production': "
+                f"a person releases {p.name} until the owner writes one of those, or empties the line for production alone")
+
+
+def release_note(p):
+    """Release approval always asks; an overview line that says off is read as ask."""
+    off = re.search(r"^- Release approval\b[^:\n]*:[ \t]*off\b", (p / "overview.md").read_text(encoding="utf-8"), re.M | re.I)
+    return "the overview says release approval is off, which is read as ask: the release approval always asks the owner" if off else ""
+
+
+def shared_pr(p, iid, t, repo=None, base=""):
+    """A pull request holds one item: refuse when another item has this one's PR link, or a commit it proved or tried, or its branch's tip, sits on this branch."""
+    repo = repo if repo and Path(repo).is_dir() else None
+    link = lambda s: re.search(r"[\w.-]+/[\w.-]+/[\w.-]+/pull/\d+", raw(s, "Pull request").lower())
+    mine, c, also = link(t), proved_commit(t), []
+    holds = lambda tip, x: bool(repo and tip) and git_ok(repo, "merge-base", "--is-ancestor", x, tip)
+    inside = lambda x: holds(c, x) and not holds(base, x)
+    refs = [r.split() for r in git("for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes", cwd=repo).splitlines()] if repo else []
+    for kind, i, path, s in items(p):
+        if kind != "item" or i == iid or s == "stopped":
+            continue
+        o = path.read_text(encoding="utf-8")
+        theirs = link(o)
+        tried = {x for x in [r[5] for r in criteria(o)] + [r[1] for r in item_rows(o, RUNS) if len(r) > 1] + [raw(o, "Commit reviewed")] if COMMIT.fullmatch(x)}
+        tips = {at for at, ref in refs if re.search(rf"/{i}-", ref) and not same(at, c)}
+        if (mine and theirs and mine.group() == theirs.group()) or any(same(x, c) for x in tried) or any(inside(x) for x in tried | tips):
+            also.append(i)
+    return [f"{iid}: its pull request also carries {', '.join(also)}; one pull request holds one item, so split it"] if also else []
+
+
+def check_base(f, iid, commit):
+    """The commit the item's branch started from, as prove saw it for this commit, or ''."""
+    log = header(f.parent / f"{iid}-proof" / "check.log")
+    m = re.search(r"^Base: ([0-9a-f]{7,40})$", log, re.M)
+    return m.group(1) if m and commit and log.startswith(f"Commit: {commit}\n") else ""
+
+
+def deploy_rows(p):
+    f = p / "deploys.md"
+    if not f.exists():
+        return []
+    t = f.read_text(encoding="utf-8")
+    keys = deploy_keys(next((line for line in t.splitlines() if line.startswith(DEPLOYS)), ""))
+    out = []
+    for r in item_rows(t, DEPLOYS):
+        d = dict(zip(keys, (r + [""] * len(keys))[:len(keys)]))
+        d["Stage"], d["Item"], d["Result"] = d.get("Stage", "").lower(), d.get("Item", d.get("Items", "")), d.get("Result", "")
+        d["commits"] = {i: c for i, c in re.findall(r"([A-Z]+-\d+)(?:\s+([0-9a-f]{7,40}))?", d["Item"])}
+        d["named"] = re.findall(r"[A-Z]+-\d+", d.get(NAMED, ""))
+        out.append(d)
+    return out
+
+
+def deploy_keys(head):
+    """Header cells without their hint in brackets: 'Items (ID and commit)' is read as Items."""
+    return [re.sub(r"\s*\(.*?\)$", "", c.strip()) for c in cells(head)]
+
+
+def set_deploy(p, did, cells):
+    f = p / "deploys.md"
+    t = f.read_text(encoding="utf-8")
+    keys = deploy_keys(next(line for line in t.splitlines() if line.startswith(DEPLOYS)))
+    rows = [[cells.get(k, (r + [""] * len(keys))[n]) for n, k in enumerate(keys)] if r and r[0] == did else r for r in item_rows(t, DEPLOYS)]
+    f.write_text(put_rows(t, DEPLOYS, rows), encoding="utf-8")
+
+
+def setbacks(p):
+    """Rollbacks and incidents with when each happened: they cancel deploys still waiting."""
+    out = []
+    for d in deploy_rows(p):
+        if first_word(d["Result"]).startswith("roll"):
+            at = when(d["Result"]) or parse_when(d.get("Checked at")) or parse_when(d.get("Go at"))
+            out.append((f"rollback in {d['Deploy']}", at or datetime.datetime.max))
+    for kind, i, path, s in items(p):
+        if kind == "incident":
+            m = re.search(r"Declared at:[ \t]*(.*)$", path.read_text(encoding="utf-8"), re.M)
+            at = when(m.group(1)) if m and DATE.search(m.group(1)) else when(path.name[:10])
+            out.append((f"incident {i}", at or datetime.datetime.max))
+    return out
+
+
+def partner(rows, d):
+    """The staging row of the same go, when d is its production row: one go covers an item on staging, then production."""
+    prev = next((r for r in rows if number(r["Deploy"]) == number(d["Deploy"]) - 1), None)
+    if d["Stage"] == "production" and prev and prev["Stage"] == "staging" and all(prev.get(k) == d.get(k) for k in ("Go by", "Go at", "Item")):
+        return prev
+    return None
+
+
+def cancelled(p, d, rows, backs=None):
+    """Why a deploy row with no Result no longer stands, or ''."""
+    if d["Result"]:
+        return ""
+    at = parse_when(d.get("Go at"))
+    for what, t in setbacks(p) if backs is None else backs:
+        if at and t >= at:
+            return what
+    e = partner(rows, d)
+    return f"{e['Deploy']} ({e['Stage']}) of the same go: {e['Result']}" if e and e["Result"] and first_word(e["Result"]) != "ok" else ""
+
+
+def item_deploys(p, iid, t, rows=None):
+    """The item's deploys since its last rollback, without rows closed as not deployed or cancelled, or still open on a commit that is no longer
+    its proved commit: those items get a new go."""
+    last = max((number(d) for d in re.findall(r"D\d+", raw(t, "Rolled back in"))), default=0)
+    rows = deploy_rows(p) if rows is None else rows
+    backs, proved = setbacks(p), proved_commit(t)
+    return [d for d in rows if iid in d["commits"] and number(d["Deploy"]) > last and first_word(d["Result"]) != "not" and not cancelled(p, d, rows, backs)
+            and (d["Result"] or same(d["commits"][iid], proved))]
+
+
+def waiting_for_go(p, stages):
+    """Items at ship and the release stage each is at: {ID: (stage, can be undone, waits for its go)}."""
+    out = {}
+    for kind, i, path, s in items(p):
+        if kind != "item" or s != "ship":
+            continue
+        t = path.read_text(encoding="utf-8")
+        mine = item_deploys(p, i, t)
+        for st in stages:
+            rows = [d for d in mine if d["Stage"] == st]
+            if rows and stage_done(p, rows[-1], t):
+                continue
+            out[i] = (st, yes_no(t, "Can be undone"), not rows)
+            break
+    return out
+
+
+def meets(expected, seen):
+    """Number checks where the expected value is a plain bound; anything else is left to the As expected cell."""
+    e, s = re.search(r"(-?\d+(?:\.\d+)?)", expected), re.search(r"(-?\d+(?:\.\d+)?)", seen)
+    if not (e and s):
+        return True
+    a, b, low = float(e.group(1)), float(s.group(1)), expected.lower()
+    if re.search(r"at least|or more|minimum|\bmin\b|>=", low):
+        return b >= a
+    if re.search(r"at most|or less|or fewer|maximum|\bmax\b|<=", low):
+        return b <= a
+    if re.search(r"\bunder\b|below|less than|fewer than|<", low):
+        return b < a
+    if re.search(r"\bover\b|above|more than|>", low):
+        return b > a
+    if re.search(r"\bexactly\b|\bequals?\b|==|^\s*=", low):
+        return b == a
+    return True
+
+
+def stage_done(p, d, t):
+    """The deploy is checked, read and ok, and every expected value of the item was seen there and is as expected."""
+    values = stage_values(t, d)
+    return bool(all(d.get(k) for k in ("Commit", "Checked at", "Values seen")) and first_word(d["Result"]) == "ok" and not read_gap(d) and values
+                and all(r[3] and first_word(r[4]) == "yes" and meets(r[2], r[3]) for r in values))
+
+
+def stage_values(t, d):
+    """The values deploy d is judged by: its own copy once the next stage passed can-deploy, else the item's values, read after d's check."""
+    vals = [(r + [""] * 5)[:5] for r in item_rows(t, VALUES) if r and r[0]]
+    copy = [(r + [""] * 4)[:4] for r in item_rows(t, STAGED) if r and r[0] == d["Deploy"]]
+    expected = {r[0]: r[2] for r in vals}
+    return [[r[1], "", expected.get(r[1], ""), r[2], r[3]] for r in copy] if copy else vals
+
+
+def stage_copy(t, b):
+    """At can-deploy's yes: the item's values go to the earlier stage's deploy b, once, and the item reads its values again for this deploy."""
+    vals = [(r + [""] * 5)[:5] for r in item_rows(t, VALUES)]
+    if b and vals and not [r for r in item_rows(t, STAGED) if r and r[0] == b["Deploy"]]:
+        if not has_table(t, STAGED):
+            t = re.sub(rf"^({re.escape(VALUES)}.*\n\|-.*\n(?:\|.*\n)*)", lambda m: m.group(1) + "\n" + STAGED_TABLE, t, count=1, flags=re.M)
+        t = put_rows(t, STAGED, item_rows(t, STAGED) + [[b["Deploy"], r[0], r[3], r[4]] for r in vals if r[0]])
+    return put_rows(t, VALUES, [r[:3] + ["", ""] for r in vals]) if vals else t
+
+
+def read_gap(d):
+    """Why the row's Values seen time does not hold: it needs a time later than Checked at and not in the future."""
+    seen, checked = STAMP.search(d.get("Values seen", "")), parse_when(d.get("Checked at"))
+    at = parse_when(seen.group()) if seen else None
+    if not at or not checked or at <= checked:
+        return f"Values seen needs the time they were read (YYYY-MM-DD HH:MM), later than Checked at {d.get('Checked at') or '(empty)'}"
+    if at > now():
+        return f"Values seen at {seen.group()} is in the future: write the time they were read"
+    if not re.sub(r"\b(read|at|on|seen)\b|[\W_]", "", STAMP.sub("", d.get("Values seen", "")), flags=re.I):
+        return "Values seen holds only the time: write what was read, with the time"
+    return ""
+
+
+def ship_gaps(p, f, iid, t):
+    stages, err = release_stages(p)
+    if err:
+        return [err]
+    bad, mine, owner = [], item_deploys(p, iid, t), owner_of(p).strip().lower()
+    for d in mine:
+        if d.get("Go by", "").strip().lower() != owner:
+            bad.append(f"{d['Deploy']}: go by {d.get('Go by') or 'nobody'}, who is not the product owner ({owner_of(p)}); only the owner's go counts")
+        if yes_no(t, "Can be undone") != "yes" and iid not in d["named"]:
+            bad.append(f"{d['Deploy']}: {iid} can't be undone and is not named in this go")
+    open_ = round_state(p, f, iid, t)[2]
+    if open_:
+        bad.append(f"a serious hit is open ({', '.join(open_)}): roll the deploy back and fix it, or the owner accepts it in its own row")
+    waiting = ", ".join(d["Deploy"] for d in mine if not d["Result"])
+    if not_safe(t) and waiting:
+        bad.append(f"Safety check: DevOps says not safe: write not deployed in the Result of {waiting}, then advance sends it back to build")
+    for st in stages:
+        rows = [d for d in mine if d["Stage"] == st]
+        if not rows:
+            bad.append(f"{st}: no go yet; the owner says go for it (inbox), and go records it")
+            break
+        d = rows[-1]
+        missing = [k for k in ("Go by", "Go at", "Commit", "Checked at", "Values seen", "Result") if not d.get(k)]
+        if missing or first_word(d["Result"]) != "ok":
+            bad.append(f"{d['Deploy']} ({st}): fill {', '.join(missing) or 'Result'} in deploys.md (can-deploy writes Commit and Checked at); Result is ok, rolled back or not deployed")
+            break
+        if read_gap(d):
+            bad.append(f"{d['Deploy']} ({st}): {read_gap(d)}")
+            break
+    values = [(r + [""] * 5)[:5] for r in item_rows(t, VALUES) if r and r[0]]
+    if not values:
+        bad.append("expected real values: at least one, read after the deploy")
+    unseen = [r[0] for r in values if not r[3]]
+    if unseen:
+        bad.append(f"expected real values: fill 'Seen after deploy' for {', '.join(unseen)}")
+    for r in values:
+        if r[3] and first_word(r[4]) == "yes" and not meets(r[2], r[3]):
+            bad.append(f"{r[0]}: seen {r[3]}, expected {r[2]}: not as expected, so it is rolled back under the same go")
+        if r[3] and first_word(r[4]) != "yes":
+            bad.append(f"{r[0]}: As expected is '{r[4] or 'empty'}'; a value that is not as expected is rolled back under the same go (process/1-item.md, Ship)")
+    if not number(raw(t, "Actual points")):
+        bad.append("Actual points: the builder records them")
+    if not raw(t, "Lesson"):
+        bad.append("Lesson: the test, check or eval case that now holds it, or none")
+    return bad
+
+
+def clear(t, design=False):
+    """What a new commit makes stale: proof, the attack and the owner's calls, test approvals, evals, the compare and the safety check; the plan
+    approval too back at design. The hits stay."""
+    if has_table(t, CRITERIA):
+        t = put_rows(t, CRITERIA, [r[:4] + ["", ""] for r in criteria(t)])
+    if has_table(t, CHANGED):
+        t = put_rows(t, CHANGED, [[r[0], r[1], "", r[3]] for r in [(r + [""] * 4)[:4] for r in item_rows(t, CHANGED)] if r[0]])
+    if has_table(t, VALUES):
+        t = put_rows(t, VALUES, [r[:3] + ["", ""] for r in [(r + [""] * 5)[:5] for r in item_rows(t, VALUES)] if r[0]])
+    if has_table(t, FINDINGS):
+        t = put_rows(t, FINDINGS, [r[:7] + [""] for r in hits(t)])
+    for table in (REVIEWERS, DIFFS):
+        if has_table(t, table):
+            t = put_rows(t, table, [])
+    for label in ("Commit reviewed", "Given to the reviewer", "Cases listed before the diff", "Tried and compared", "Failed because of the bug", "Round",
+                  "Evals", "Compared", "Safety check", "Secret scan") + (("Plan approved",) if design else ()):
+        t = setv(t, label, "")
+    return t
+
+
+def advance_item(p, iid, f, tree=None):
+    t = f.read_text(encoding="utf-8")
+    cur = stage_of(t)
+    if cur not in ITEM_STAGES:
+        fail(f"{f.relative_to(ROOT).as_posix()} has no valid '- Stage:' line ({', '.join(ITEM_STAGES)}).")
+    if cur in ("done", "stopped"):
+        fail(f"{iid} is already {cur}.")
+    if cur == "ship":
+        mine = item_deploys(p, iid, t)
+        rolled = [d["Deploy"] for d in mine if first_word(d["Result"]).startswith("roll")]
+        if rolled:
+            gone = ", ".join(([raw(t, "Rolled back in")] if raw(t, "Rolled back in") else []) + rolled)
+            t = re.sub(r"^- Rolled back in:.*\n", "", t, flags=re.M)
+            t = re.sub(r"^- Stage: ship", f"- Stage: build\n- Rolled back in: {gone}", t, count=1, flags=re.M)
+            f.write_text(setv(clear(t), "Lesson", ""), encoding="utf-8")
+            fresh_attack(f, iid)
+            print(f"{iid}: ship -> build (rolled back in {', '.join(rolled)}). Its proof, attack, test approvals, evals, compare and safety check are cleared. "
+                  "Its failing case becomes a test or eval case on the Lesson line before agents merge again.")
+            return
+        if not_safe(t) and not [d for d in mine if not d["Result"] or first_word(d["Result"]) == "ok"]:
+            why = raw(t, "Safety check")
+            t = re.sub(r"^- Stage: ship", f"- Stage: build\n- Sent back: ship -> build, DevOps, {TODAY}: {why}", t, count=1, flags=re.M)
+            f.write_text(clear(t), encoding="utf-8")
+            fresh_attack(f, iid)
+            print(f"{iid}: ship -> build (DevOps says {why}). Fix it on a new commit, then prove, the attack and the safety check again.")
+            return
+    bad = design_gaps(p, t) if cur == "design" else build_gaps(p, f, t, tree) if cur == "build" else ship_gaps(p, f, iid, t)
+    if bad:
+        print(f"{iid} stays at {cur}. Missing:")
+        for b in bad:
+            print(f"  - {b}")
+        sys.exit(1)
+    nxt = ITEM_STAGES[ITEM_STAGES.index(cur) + 1]
+    set_stage(f, nxt)
+    print(f"{iid}: {cur} -> {nxt}")
+    if nxt == "ship":
+        print(f"Next: DevOps's safety check on the proved commit, can-merge {p.name} {iid} (an agent merges only on its yes), then the release approval (inbox).")
+
+
+def send_back(slug, item_id, who=None, *why):
+    """Ship goes back to build before a deploy; build goes back to design. Clears what the step back makes stale, never a hit."""
+    p, kind, f = find_item(slug, item_id)
+    if kind != "item":
+        fail(f"{item_id} is a {kind}; send-back is for items.")
+    if not (who or "").strip() or not " ".join(why).strip():
+        fail(f"send-back needs who and why: send-back {slug} {item_id} <who> <why>")
+    t = f.read_text(encoding="utf-8")
+    cur = stage_of(t)
+    if cur not in ("build", "ship"):
+        fail(f"{item_id} is at {cur}; send-back works at build and ship (ship goes back to build before a deploy, build goes back to design).")
+    serious_log(f, item_id, hits(t))
+    if cur == "ship":
+        mine = item_deploys(p, item_id, t)
+        out = [d for d in mine if d["Result"]]
+        if out:
+            fail(f"{item_id} was deployed in {out[-1]['Deploy']}: roll it back instead (process/1-item.md, Ship)")
+        waiting = [d for d in mine if not d["Result"]]
+        if waiting:
+            fail(f"{waiting[0]['Deploy']} waits to deploy {item_id}: write not deployed in its Result first")
+    else:
+        rnd, allowed, open_ = round_state(p, f, item_id, t)
+        if ((rnd >= 2 and open_) or rnd > allowed) and who.strip().lower() != owner_of(p).strip().lower():
+            fail(f"{item_id} is at round {rnd}" + (f" with {', '.join(open_)} open" if open_ else "") + f": only the owner sends it back to design now "
+                 f"(send-back {slug} {item_id} {owner_of(p)} <why>), or says accept or fix more in the hit's own row, or stops it")
+    nxt = "build" if cur == "ship" else "design"
+    t = clear(t, design=nxt == "design")
+    t = re.sub(r"^- Stage: \w+", lambda m: f"- Stage: {nxt}\n- Sent back: {cur} -> {nxt}, {who}, {TODAY}: {' '.join(why)}", t, count=1, flags=re.M)
+    f.write_text(t, encoding="utf-8")
+    fresh_attack(f, item_id)
+    print(f"{item_id}: {cur} -> {nxt}. Cleared the proof, the attack, test approvals, evals, the compare and the safety check"
+          + (", and the plan approval: the owner approves the new plan." if nxt == "design" else ".") + " The hits stay.")
+
+
+def git_ok(wt, *args):
+    return subprocess.run(["git", *args], cwd=wt, capture_output=True).returncode == 0
+
+
+def default_ref(wt, base):
+    return next((r for r in (f"origin/{base}", base) if git_ok(wt, "rev-parse", "--verify", "-q", f"{r}^{{commit}}")), None)
+
+
+def scan_diff(wt, base):
+    """Secrets added on the branch, and existing test files it changed, against the default branch."""
+    ref = default_ref(wt, base)
+    if not ref:
+        return None, [], []
+    res = subprocess.run(["git", "-c", "core.quotepath=off", "diff", "--unified=0", "--no-color", f"{ref}...HEAD"], cwd=wt, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode:
+        return None, [], []
+    diff = res.stdout
+    hits_, path, line_no = [], None, 0
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else None
+        elif line.startswith("@@"):
+            line_no = number(re.search(r"\+(\d+)", line).group(1))
+        elif line.startswith("+") and path:
+            hits_ += [f"{path}:{line_no} {name}" for name, pat in SECRETS if pat.search(line[1:])]
+            line_no += 1
+    status = subprocess.run(["git", "-c", "core.quotepath=off", "diff", "--name-status", f"{ref}...HEAD"], cwd=wt, capture_output=True, text=True).stdout
+    changed = sorted({parts[1] for parts in (s.split("\t") for s in status.splitlines()) if len(parts) > 1 and parts[0][:1] in "MDR" and TEST_FILE.search(parts[1])})
+    return ref, hits_, changed
+
+
+def bug_test(wt, sha, base, cmd, log):
+    """A bug fix's new test on the commit before the fix, with the branch's new or changed test files, then at the fix: it must fail, then pass.
+    Limits: a test that fails only because it imports code the fix adds counts as failing, and an assertion failure looks the same as a crash.
+    The attacker confirms it failed because of the bug (Failed because of the bug)."""
+    import tempfile
+    files, before, out_before = [], None, "not run: the branch shares no commit with the default branch"
+    if base:
+        names = subprocess.run(["git", "-c", "core.quotepath=off", "diff", "--name-status", f"{base}...HEAD"], cwd=wt, capture_output=True, text=True).stdout
+        files = [parts[-1] for parts in (s.split("\t") for s in names.splitlines()) if len(parts) > 1 and parts[0][:1] in "AMR" and TEST_FILE.search(parts[-1])]
+    tmp = Path(tempfile.mkdtemp(prefix="spiral-bug-"))
+    there = tmp / "before"
+    try:
+        if base:
+            r = subprocess.run(["git", "worktree", "add", "--detach", str(there), base], cwd=wt, capture_output=True, text=True)
+            if r.returncode:
+                out_before = f"not run: {r.stderr.strip()}"
+            else:
+                if files:
+                    subprocess.run(["git", "checkout", sha, "--", *files], cwd=there, capture_output=True, text=True)
+                res = subprocess.run(cmd, shell=True, cwd=there, capture_output=True, text=True)
+                before, out_before = res.returncode, res.stdout + res.stderr
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", str(there)], cwd=wt, capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+        subprocess.run(["git", "worktree", "prune"], cwd=wt, capture_output=True)
+    res = subprocess.run(cmd, shell=True, cwd=wt, capture_output=True, text=True)
+    log.write_text(f"Commit: {sha}\nCommit before the fix: {base or 'none'}\nCommand: {cmd}\nTest files taken from the fix: {', '.join(files) or 'none'}\n"
+                   f"Exit code before the fix: {before if before is not None else 'not run'}\nExit code at the fix: {res.returncode}\n\n"
+                   f"--- before the fix ---\n{out_before}\n--- at the fix ---\n{res.stdout}{res.stderr}", encoding="utf-8")
+    if before is None:
+        print(f"bug fix test: {out_before}")
+    elif before == 0:
+        print(f"bug fix test: did not fail on the commit before the fix ({base}): the new test must show the bug")
+    elif res.returncode:
+        print(f"bug fix test: does not pass at the fix ({sha}, exit code {res.returncode})")
+    else:
+        print(f"bug fix test: failed on the commit before the fix ({base}, exit code {before}) and passes at {sha}")
+    return before not in (None, 0) and res.returncode == 0
 
 
 def prove(slug, item_id, tree=None):
     import os
     p, kind, f = find_item(slug, item_id)
-    if kind != "simple":
-        fail(f"{item_id} is a {kind}; prove is for simple lane items.")
+    if kind != "item":
+        fail(f"{item_id} is a {kind}; prove is for items.")
     t = f.read_text(encoding="utf-8")
-    if stage_of(t) != "prove":
-        fail(f"{item_id} is at {stage_of(t)}. prove runs at the prove stage; advance it there first.")
-    cmd = raw((p / "overview.md").read_text(encoding="utf-8"), "Acceptance test command")
+    if stage_of(t) != "build":
+        fail(f"{item_id} is at {stage_of(t)}. prove runs at build.")
+    plan = plan_gaps(p, t)
+    if plan:
+        fail(f"{item_id}: prove waits for the plan approval. {plan[0]}")
+    ov = (p / "overview.md").read_text(encoding="utf-8")
+    cmd, check_cmd = raw(ov, "Acceptance test command"), raw(ov, "Check command")
     if not cmd:
-        fail(f"products/{slug}/overview.md has no '- Acceptance test command:' value (process/simple-lane.md).")
-    wt = Path(tree) if tree else simple_tree(slug, f, item_id)
+        fail(f"products/{slug}/overview.md has no '- Acceptance test command:' value (process/1-item.md).")
+    if not check_cmd:
+        fail(f"products/{slug}/overview.md has no '- Check command:' value: one command that runs all tests, lint, types and the build (process/1-item.md).")
+    wt = Path(tree) if tree else item_tree(slug, f, item_id)
     if not wt.is_dir():
         fail(f"No worktree at {wt}. Run checkout, or pass the worktree path: prove {slug} {item_id} <path>")
     if git("status", "--porcelain", cwd=wt):
         fail(f"{wt} has uncommitted changes. Commit first, so the proof belongs to a commit.")
+    branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=wt)
+    if branch.startswith("spike/"):
+        fail(f"{wt} is on a prototype's spike branch, which never proves or merges. Build {item_id} on its own branch.")
+    if branch == second_build(t)[1]:
+        fail(f"{wt} is on {branch}, the second build's branch, which never proves or merges. Prove the first build on its own branch.")
+    bug = raw(t, "Bug fix test")
+    bug = "" if re.match(r"none\b", bug.lower()) else bug
+    if branch.startswith("fix/") and not bug:
+        fail(f"{branch} is a fix: write the command that runs its new test on the Bug fix test line; it must fail on the commit before the fix.")
     sha = git("rev-parse", "--short=12", "HEAD", cwd=wt)
-    when = int(git("show", "-s", "--format=%ct", "HEAD", cwd=wt))
+    when_ = int(git("show", "-s", "--format=%ct", "HEAD", cwd=wt))
     rows = criteria(t)
     if not rows:
         fail(f"{item_id} has no acceptance criteria.")
+    need = 3 if yes_no(t, "Output comes from a model") == "yes" else 2
     proof = f.parent / f"{item_id}-proof"
     proof.mkdir(exist_ok=True)
-    if not (proof / "review.md").exists():
-        (proof / "review.md").write_text((ROOT / "templates" / "simple-review.md").read_text(encoding="utf-8").replace("<short title>", f"{item_id} {simple_name(f)}"), encoding="utf-8")
     out, runs, failed = [], [], False
     for r in rows:
         ext = PROOF_KINDS.get(r[2].lower())
@@ -832,13 +1614,20 @@ def prove(slug, item_id, tree=None):
         if ext == ".png" and target.exists():
             target.unlink()
         env = {**os.environ, "SPIRAL_CRITERION": r[0], "SPIRAL_PROOF_FILE": str(target), "SPIRAL_PROOF_DIR": str(proof), "SPIRAL_COMMIT": sha}
-        res = subprocess.run(cmd, shell=True, cwd=wt, env=env, capture_output=True, text=True)
-        log = f"Criterion: {r[0]}\nCommit: {sha}\nCommand: {cmd}\nExit code: {res.returncode}\n\n{res.stdout}{res.stderr}"
-        ok, note = res.returncode == 0, ""
+        ok, logs, codes, note = True, [], [], ""
+        for n in range(1, need + 1):
+            res = subprocess.run(cmd, shell=True, cwd=wt, env=env, capture_output=True, text=True)
+            logs.append(f"Run {n} of {need}: exit code {res.returncode}\n{res.stdout}{res.stderr}")
+            dirty = git("status", "--porcelain", cwd=wt) or git("rev-parse", "--short=12", "HEAD", cwd=wt) != sha
+            codes.append("changed files" if dirty else str(res.returncode))
+            if res.returncode or dirty:
+                ok, note = False, " (the run changed tracked files or the commit; every run must test the same commit)" if dirty and not res.returncode else ""
+                break
+        log = f"Criterion: {r[0]}\nText: {r[1]}\nCommit: {sha}\nCommand: {cmd}\nExit codes: {' '.join(codes)}\n\n" + "\n".join(logs)
         if ext == ".png":
             (proof / f"{r[0]}.log").write_text(log, encoding="utf-8")
-            if ok and not (target.exists() and target.stat().st_mtime >= when):
-                ok, note = False, " (no screenshot at SPIRAL_PROOF_FILE newer than the commit)"
+            if ok and not (target.exists() and target.stat().st_mtime >= when_ and target.read_bytes()[:8] == PNG):
+                ok, note = False, " (no PNG screenshot at SPIRAL_PROOF_FILE newer than the commit)"
         else:
             target.write_text(log, encoding="utf-8")
         result = "pass" if ok else "fail"
@@ -846,37 +1635,457 @@ def prove(slug, item_id, tree=None):
         out.append([r[0], r[1], r[2], f"{item_id}-proof/{target.name}", result, sha])
         runs.append([TODAY, sha, r[0], result])
         print(f"{r[0]} {result}{note}")
-    t = put_rows(t, "| ID | Criterion", out)
-    t = put_rows(t, "| Date | Commit | Criterion", table_rows(t, "### Prove runs") + runs)
+    default = field(ov, "Default branch") or "main"
+    ref = default_ref(wt, default)
+    mb = subprocess.run(["git", "merge-base", "HEAD", ref], cwd=wt, capture_output=True, text=True).stdout.strip() if ref else ""
+    base = git("rev-parse", "--short=12", mb, cwd=wt) if mb else ""
+    res = subprocess.run(check_cmd, shell=True, cwd=wt, capture_output=True, text=True)
+    touched = "yes" if git("status", "--porcelain", "--untracked-files=no", cwd=wt) or git("rev-parse", "--short=12", "HEAD", cwd=wt) != sha else "no"
+    (proof / "check.log").write_text(f"Commit: {sha}\nBase: {base or 'none'}\nCommand: {check_cmd}\nExit code: {res.returncode}\nChanged tracked files: {touched}\n\n"
+                                     f"{res.stdout}{res.stderr}", encoding="utf-8")
+    if res.returncode or touched == "yes":
+        failed = True
+        print(f"check command failed (exit code {res.returncode}{', and it changed tracked files' if touched == 'yes' else ''}): see {item_id}-proof/check.log")
+    else:
+        print("check command passed")
+    was = header(proof / "bug-fix-test.log")
+    if bug:
+        failed = not bug_test(wt, sha, base, bug, proof / "bug-fix-test.log") or failed
+    _, hits_, changed = scan_diff(wt, default)
+    (proof / "secret-scan.log").write_text(f"Commit: {sha}\nDiff: {ref or 'none'}...HEAD\n\n" + ("\n".join(hits_) or "clean") + "\n", encoding="utf-8")
+    scanned = ref and _ is not None
+    scan = f"not run at {sha}: no {default} branch to diff against" if not scanned else f"found {len(hits_)} at {sha} (see {item_id}-proof/secret-scan.log)" if hits_ else f"clean at {sha}"
+    t = f.read_text(encoding="utf-8")
+    if not (was.startswith(f"Commit: {sha}\n") and f"\nCommand: {bug}\n" in was):
+        t = setv(t, "Failed because of the bug", "")
+    mine = {r[0]: r for r in out}
+    t = put_rows(t, CRITERIA, [mine.get(r[0], r[:4] + ["", ""]) for r in criteria(t)])
+    t = put_rows(t, RUNS, item_rows(t, RUNS) + runs)
+    t = setv(t, "Secret scan", scan)
+    blobs = {c: git("rev-parse", "--short=12", f"HEAD:{c}", cwd=wt) if git_ok(wt, "cat-file", "-e", f"HEAD:{c}") else "deleted" for c in changed}
+    old = {r[0]: r for r in [(r + [""] * 4)[:4] for r in item_rows(t, CHANGED)] if r[0]}
+    if changed and not has_table(t, CHANGED):
+        lines = t.split("\n")
+        i = next(n for n, line in enumerate(lines) if line.startswith(RUNS)) + 2
+        while i < len(lines) and lines[i].startswith("|"):
+            i += 1
+        lines[i:i] = ["", "| Test file | Reason | Reviewer agrees (yes / no) | Version (prove writes it) |", "|-----------|--------|---------------------------|---------------------------|"]
+        t = "\n".join(lines)
+    if has_table(t, CHANGED):
+        t = put_rows(t, CHANGED, [old[c][:3] + [blobs[c]] if c in old and old[c][3] == blobs[c] else [c, "", "", blobs[c]] for c in changed])
     f.write_text(t, encoding="utf-8")
-    print(f"Commit {sha}. Proof in {proof.relative_to(ROOT).as_posix()}/. Next: the code review on this commit, then advance.")
-    if failed:
+    serious_log(f, item_id, hits(t), fixed_on(wt, "HEAD"))
+    round_log(f, item_id, t)
+    print(f"Secret scan: {scan}. Changed existing tests: {', '.join(changed) or 'none'}.")
+    print(f"Commit {sha}. Proof in {proof.relative_to(ROOT).as_posix()}/. Next: the attack on this commit, then advance.")
+    if failed or hits_ or not scanned:
         sys.exit(1)
 
 
-def escalate(slug, item_id):
-    p, kind, f = find_item(slug, item_id)
-    if kind != "simple":
-        fail(f"{item_id} is a {kind}; escalate is for simple lane items.")
+def go_gaps(p, iid, f, t):
+    """Why a go can't cover an item that waits for one."""
+    bad = [] if same(safe_at(t), proved_commit(t)) else ["no safety check from DevOps on its commit (Safety check: safe at the proved commit, "
+                                                         "with rollback, backup, order and timing; who, when)"]
+    open_ = round_state(p, f, iid, t)[2]
+    return bad + ([f"a serious hit is open ({', '.join(open_)})"] if open_ else []) + shared_pr(p, iid, t)
+
+
+def go(slug, person=None, *args):
+    """The owner's release approval for the items they name: one deploy row per item, or a staging and a production row per item."""
+    p, code = product(slug)
+    owner, note = owner_of(p).strip(), release_note(p)
+    if not owner:
+        fail(f"products/{slug}/overview.md names no owner on its Owner line, so nobody can say go.")
+    if (person or "").strip().lower() != owner.lower():
+        fail(f"Only the product owner ({owner}) says go; {person} is not the product owner. The release approval always asks: agents never deploy without it."
+             + (f" ({note})" if note else ""))
+    stages, err = release_stages(p)
+    if err:
+        fail(err)
+    named = list(dict.fromkeys(a for a in args if re.fullmatch(rf"{code}-\d+", a)))
+    rest = [a.lower() for a in args if a not in named]
+    if len(rest) > 1 or (rest and rest[0] not in stages):
+        fail(f"Usage: go {slug} {owner} [stage] <ID> ...; the release stages of {slug} are {', '.join(stages)}")
+    if not rest and len(stages) > 1:
+        fail(f"{slug} has release stages {', '.join(stages)}: name the stage (staging then production share one go)")
+    stage = rest[0] if rest else stages[0]
+    waiting, files = waiting_for_go(p, stages), {i: path for k, i, path, s in items(p) if k == "item"}
+    here = {i: undo for i, (st, undo, waits) in waiting.items() if waits and st == stage}
+    texts = {i: files[i].read_text(encoding="utf-8") for i in here}
+    for i in named:
+        if i not in here:
+            fail(f"{i} is not waiting for a go at {stage}: it must be at ship, with every earlier stage deployed")
+    if not here:
+        earlier = sorted({st for st, undo, waits in waiting.values() if st != stage})
+        fail(f"{stage}: not before {', '.join(earlier)}" if earlier else f"No item waits for a go at {stage}.")
+    if not named:
+        fail(f"A go names its items and covers exactly those: go {slug} {owner} {stage} <ID> ... Waiting at {stage}, each with its proved commit, "
+             "as the owner was shown them:\n"
+             + "\n".join(f"  - {i} {proved_commit(texts[i])}" + ("" if here[i] == "yes" else " (can't be undone)") for i in sorted(here)))
+    gaps = [f"{i} not covered: {w}" for i in named for w in go_gaps(p, i, files[i], texts[i])]
+    if gaps:
+        fail("No go: it covers every item it names, or none of them. Not covered:\n" + "\n".join(f"  - {g}" for g in gaps))
+    f = p / "deploys.md"
+    if not f.exists():
+        shutil.copy(ROOT / "templates" / "product" / "deploys.md", f)
     t = f.read_text(encoding="utf-8")
-    if stage_of(t) in ("done", "closed"):
-        fail(f"{item_id} is {stage_of(t)}; only an open simple lane item can be escalated.")
-    _, code = product(slug)
-    d, cid = make_cycle(p, code, simple_name(f))
-    t = re.sub(r"^- Stage: \w+", f"- Stage: closed\n- Escalated to: {cid}", t, count=1, flags=re.M)
-    (d / f.name).write_text(t, encoding="utf-8")
-    f.unlink()
-    proof = f.parent / f"{item_id}-proof"
-    carried = f"`{f.name}`"
-    if proof.exists():
-        shutil.move(str(proof), str(d / proof.name))
-        carried += f" and `{proof.name}/`"
-    c = (d / "cycle.md").read_text(encoding="utf-8")
-    c = re.sub(r"^- Stage:.*$", lambda m: m.group(0) + f"\n- Escalated from: {item_id} (simple lane; {carried} in this folder)", c, count=1, flags=re.M)
-    rows = [[f"{item_id} run {r[0]}"] + r[1:] for r in table_rows(t, "### Effort log") if any(r)]
-    c = put_rows(c, "| Run | Role", table_rows(c, "### Effort log") + rows)
-    (d / "cycle.md").write_text(c, encoding="utf-8")
-    print(f"{item_id} escalated to {cid}: {d.relative_to(ROOT).as_posix()}/ holds the item file and its proof. Next: plan the cycle (process/4-plan.md). The branch keeps its name.")
+    n, at = max((number(d["Deploy"]) for d in deploy_rows(p)), default=0), f"{now():{WHEN}}"
+    width = len(deploy_keys(next(line for line in t.splitlines() if line.startswith(DEPLOYS))))
+    new = [[st, owner, at, f"{i} {proved_commit(texts[i])}", "" if here[i] == "yes" else i] for i in named for st in stages[stages.index(stage):]]
+    new = [([f"D{n + k + 1}"] + r + [""] * width)[:width] for k, r in enumerate(new)]
+    f.write_text(put_rows(t, DEPLOYS, item_rows(t, DEPLOYS) + new), encoding="utf-8")
+    for r in new:
+        print(f"{r[0]}: go by {owner} for {r[1]}: {r[4]}.")
+    print("Each row is one deploy of one item, and covers rolling it back, nothing else. They deploy one after another, in merge order"
+          + ("; production once its staging row is deployed and every staging value is as expected." if len(stages) > 1 else ".") + (f" Note: {note}." if note else ""))
+    print(f"Next: merge what can-merge allows, run can-deploy {slug} <D#> on each item's merged commit before deploying it, "
+          f"then fill Values seen (with the time read) and Result in products/{slug}/deploys.md.")
+
+
+def can_deploy(slug, did=None, repo=None, live=None):
+    """The merged commit holds exactly the row's one approved item on what is live, passes the check command, and DevOps said safe.
+    The check command runs first and every file is read after it, so what others wrote meanwhile is judged and kept."""
+    p, code = product(slug)
+    if not did:
+        fail(f"Usage: can-deploy {slug} <D#> [repo] [live commit]")
+
+    def refuse(bad):
+        set_deploy(p, did, {"Commit": "", "Checked at": ""})
+        print(f"no: do not deploy {did}. Why:")
+        for b in bad:
+            print(f"  - {b}")
+        sys.exit(1)
+
+    def row():
+        d = next((r for r in deploy_rows(p) if r["Deploy"] == did), None)
+        if not d:
+            fail(f"No deploy {did} in products/{slug}/deploys.md.")
+        if d["Result"]:
+            fail(f"{did} is closed ({d['Result']}): a new deploy needs a new go (inbox).")
+        return d
+    row()
+    set_deploy(p, did, {"Commit": "", "Checked at": ""})
+    repo = Path(repo) if repo else work_root() / "repos" / slug
+    if not repo.is_dir() or not git_ok(repo, "rev-parse", "--git-dir"):
+        refuse([f"No git clone at {repo}: pass the clone that holds the merged commit: can-deploy {slug} {did} <repo>"])
+    if git("status", "--porcelain", cwd=repo):
+        refuse([f"{repo} has uncommitted changes: deploy only a committed, merged commit."])
+    head, bad = git("rev-parse", "--short=12", "HEAD", cwd=repo), []
+    cmd = raw((p / "overview.md").read_text(encoding="utf-8"), "Check command")
+    if not cmd:
+        bad.append("no Check command in the overview")
+    else:
+        res = subprocess.run(cmd, shell=True, cwd=repo, capture_output=True, text=True)
+        if res.returncode:
+            bad.append(f"the check command failed on {head} (exit code {res.returncode}): {(res.stdout + res.stderr).strip()[-300:]}")
+        if git("status", "--porcelain", "--untracked-files=no", cwd=repo):
+            bad.append(f"the check command changed tracked files in {repo}: a check only reads; reset them and fix the check")
+        after = git("rev-parse", "--short=12", "HEAD", cwd=repo)
+        if after != head:
+            bad.append(f"the check command switched {repo} from {head} to {after}: a check only reads; switch back and fix the check")
+    d, rows, ov = row(), deploy_rows(p), (p / "overview.md").read_text(encoding="utf-8")
+    if raw(ov, "Check command") != cmd:
+        bad.append("the Check command changed while the old one ran: run can-deploy again")
+    stages, err = release_stages(p)
+    if err or d["Stage"] not in stages:
+        refuse(bad + [err or f"{did}: {d['Stage'] or 'no stage'} is not one of the release stages of {slug} ({', '.join(stages)}): write not deployed in its Result, and the item gets a new go"])
+    one = re.fullmatch(r"([A-Z]+-\d+)\s+([0-9a-f]{7,40})", d["Item"])
+    f = next((path for k, i, path, s in items(p) if one and k == "item" and i == one.group(1)), None)
+    if not f:
+        refuse(bad + [f"{did} holds '{d['Item']}': a deploy carries exactly one item of {slug}, with its commit; write not deployed in its Result, and each item gets a new go"])
+    iid, sha = one.groups()
+    t = f.read_text(encoding="utf-8")
+    why = cancelled(p, d, rows)
+    if why:
+        bad.append(f"{did} was cancelled by {why}: its item needs a new go (inbox); a go in the same minute as a rollback or incident counts as "
+                   "before it, so record the go again")
+    base_name = field(ov, "Default branch") or "main"
+    main = default_ref(repo, base_name)
+    if not main or not git_ok(repo, "merge-base", "--is-ancestor", head, main):
+        bad.append(f"{head} is not on {base_name}: deploy only a commit merged to {base_name}")
+    elif git("rev-parse", head, cwd=repo) not in git("rev-list", "--first-parent", main, cwd=repo).split():
+        bad.append(f"{head} is not a commit {base_name} itself went through, only one from a merged branch: deploy the item's merge commit")
+    owner = owner_of(p).strip()
+    if not owner or d.get("Go by", "").strip().lower() != owner.lower():
+        bad.append(f"{did}: go by {d.get('Go by') or 'nobody'}, who is not the product owner ({owner}); only the owner's go counts")
+    if yes_no(t, "Can be undone") != "yes" and iid not in d["named"]:
+        bad.append(f"{iid} can't be undone and is not named in {did}")
+    if open_questions(t):
+        bad.append(f"{iid}: an owner question is open")
+    if not same(proved_commit(t), sha):
+        bad.append(f"{iid}: {did} covered it at {sha}, but its proved commit is now {proved_commit(t) or 'none'}: it needs a new go")
+    bad += wide(t)
+    stale = proof_gaps(p, f, t)
+    if stale:
+        bad += stale + [f"{iid}: its acceptance proof doesn't hold as things are set now: prove runs only at build, so send it back there, or roll it back once it is deployed"]
+    if not same(safe_at(t), sha):
+        bad.append(f"{iid}: DevOps has not said safe at {sha} (Safety check)")
+    before = partner(rows, d)
+    if d["Stage"] == "production" and (before or "staging" in stages):
+        before = before or next((r for r in reversed(item_deploys(p, iid, t, rows)) if r["Stage"] == "staging"), None)
+        if not before:
+            bad.append(f"production: {iid} has no staging deploy yet")
+        elif not stage_done(p, before, t):
+            bad.append(f"{before['Deploy']} (staging) is not complete: production waits until it is deployed and every staging value is as expected")
+        elif not same(before["Commit"], head):
+            bad.append(f"production gets the build that passed staging ({before['Deploy']}, {before['Commit']}), not {head}")
+    prev = sorted((r for r in rows if r["Stage"] == d["Stage"] and first_word(r["Result"]) == "ok" and r.get("Commit") and r["Deploy"] != did),
+                  key=lambda r: (parse_when(r.get("Checked at")) or datetime.datetime.min, number(r["Deploy"])))
+    if prev:
+        given = git("rev-parse", "--short=12", f"{live}^{{commit}}", cwd=repo) if live and git_ok(repo, "cat-file", "-e", f"{live}^{{commit}}") else live
+        if live and not same(given, prev[-1]["Commit"]):
+            bad.append(f"the live commit at {d['Stage']} is {prev[-1]['Commit']}, from {prev[-1]['Deploy']}, the last deploy there, not {live}")
+        live = prev[-1]["Commit"]
+    elif not live:
+        refuse(bad + [f"no earlier deploy at {d['Stage']} to compare with: pass the commit live there now: can-deploy {slug} {did} {repo} <live commit>"])
+    if not git_ok(repo, "cat-file", "-e", f"{live}^{{commit}}"):
+        refuse(bad + [f"the live commit {live} is not in {repo}: fetch it, or pass the commit live at {d['Stage']}"])
+    if not git_ok(repo, "cat-file", "-e", f"{sha}^{{commit}}"):
+        refuse(bad + [f"{iid}: commit {sha} is not in {repo}: fetch its branch"])
+    base = check_base(f, iid, sha)
+    if not base:
+        refuse(bad + [f"{iid}: its check log has no base for {sha}: run prove again"])
+    open_ = round_state(p, f, iid, t, fixed_on(repo, sha))[2]
+    if open_:
+        bad.append(f"{iid}: a serious hit is open ({', '.join(open_)}): it deploys once fixed, or accepted by the owner after round 2")
+    bad += shared_pr(p, iid, t, repo, base)
+    res = subprocess.run(["git", "merge-tree", "--write-tree", f"--merge-base={base}", live, sha], cwd=repo, capture_output=True, text=True)
+    tree = res.stdout.split()[0] if res.returncode == 0 and res.stdout.split() else ""
+    if not tree:
+        bad.append(f"{iid} does not merge cleanly onto {live}")
+    elif tree == git("rev-parse", f"{live}^{{tree}}", cwd=repo):
+        bad.append(f"the live commit {live} already holds {iid}: pass the commit live at {d['Stage']} now, from before this item")
+    elif tree != git("rev-parse", f"{head}^{{tree}}", cwd=repo):
+        names = git("diff", "--name-only", tree, head, cwd=repo).split()
+        bad.append(f"{head} differs from {iid} on {live}: it holds changes from outside the approved item, or misses some of its "
+                   f"({', '.join(names[:5])}); a deploy carries exactly its one approved item")
+    if not bad and (f.read_text(encoding="utf-8") != t or row() != d):
+        bad.append(f"{iid} or {did} changed while can-deploy judged it: run can-deploy again")
+    if bad:
+        refuse(bad)
+    set_deploy(p, did, {"Commit": head, "Checked at": f"{now():{WHEN}}"})
+    f.write_text(stage_copy(t, before), encoding="utf-8")
+    print(f"yes: deploy {head} for {did} ({d['Stage']}): it holds exactly {iid} on {live} and passes the check command. "
+          f"Then fill Values seen, what was read with the time, and Result in products/{slug}/deploys.md, and the item's values as read at {d['Stage']}.")
+
+
+def lessons_missing(p):
+    """A rollback or incident whose failing case is not a test or eval case yet blocks agent merges in the product."""
+    bad, rolled = [], {}
+    for d in deploy_rows(p):
+        if first_word(d["Result"]).startswith("roll"):
+            for i in d["commits"]:
+                rolled.setdefault(i, set()).add(d["Deploy"])
+    for kind, i, path, s in items(p):
+        if kind == "item":
+            t = path.read_text(encoding="utf-8")
+            done = set(re.findall(r"D\d+", raw(t, "Rolled back in")))
+            gone = rolled.get(i, set()) | done
+            if gone and (not gone <= done or first_word(raw(t, "Lesson")) in NOT_DONE):
+                bad.append(f"{i} was rolled back in {', '.join(sorted(gone))}: its failing case is not a test or eval case yet (advance it, then its Lesson line)")
+        if kind == "incident":
+            t = path.read_text(encoding="utf-8")
+            if first_word(raw(t, "Reproduced")) in NOT_DONE and first_word(raw(t, "Case added to the eval set")) in NOT_DONE:
+                bad.append(f"{i}: the incident's failing case is not a test or eval case yet (Reproduced, or Case added to the eval set)")
+        if kind == "cycle" and (path / "release.md").exists():
+            out = field((path / "release.md").read_text(encoding="utf-8"), "Released to everyone")
+            if first_word(out).startswith("roll") and not re.search(r"[A-Z]+-INC-\d+", out):
+                bad.append(f"{i}: its release was rolled back with no incident named, so its failing case is not on record")
+    return bad
+
+
+def repo_url(p):
+    """The first URL on the overview's Repo URL line as https://host/owner/repo, lower case, or ''."""
+    v = raw((p / "overview.md").read_text(encoding="utf-8"), "Repo URL").strip()
+    m = re.match(r"(?:https?://|git@)([\w.-]+)[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?/?(?=[\s,;)]|$)", v)
+    return f"https://{m.group(1)}/{m.group(2)}/{m.group(3)}".lower() if m else ""
+
+
+def ci_gaps(p, t):
+    """Green CI on the item's pull request in the product's repo, with the proved commit at its head, read with gh (or $SPIRAL_GH)."""
+    import os
+    pr, gh, url = raw(t, "Pull request"), os.environ.get("SPIRAL_GH") or "gh", repo_url(p)
+    if not re.fullmatch(r"https://[\w.-]+/[\w.-]+/[\w.-]+/pull/\d+", pr):
+        return ["Pull request: the item's PR link, so can-merge can read its CI"]
+    if not url:
+        return [f"products/{p.name}/overview.md: Repo URL is not set, so can-merge can't tell the PR is the product's"]
+    if not pr.lower().startswith(url + "/pull/"):
+        return [f"Pull request {pr} is not in the product's repo ({url}, its Repo URL)"]
+    def at():
+        h = subprocess.run(f"{gh} pr view {pr} --json headRefOid --jq .headRefOid", shell=True, capture_output=True, text=True)
+        return h.stdout.strip() if not h.returncode else ""
+    first, proved = at(), proved_commit(t)
+    r = subprocess.run(f"{gh} pr checks {pr}", shell=True, capture_output=True, text=True)
+    bad = [f"CI on {pr} is not green (gh pr checks exit code {r.returncode}): an agent merges only on green CI"] if r.returncode else []
+    for h in dict.fromkeys((first, at())):
+        if not same(h, proved):
+            bad.append(f"the head of {pr} is {h or 'unknown'}, not the proved commit {proved or '(none)'}, before or after its checks were read: "
+                       "push the proved commit, or prove the PR's head")
+    return bad
+
+
+def can_merge(slug, item_id, tree=None):
+    p, kind, f = find_item(slug, item_id)
+    if kind != "item":
+        fail(f"{item_id} is a {kind}; can-merge is for items (process/1-item.md, Who merges).")
+    t = f.read_text(encoding="utf-8")
+    if stage_of(t) != "ship":
+        fail(f"{item_id} is at {stage_of(t)}; can-merge is for an item at ship, after every build check passed.")
+    bad = build_gaps(p, f, t, tree)
+    ov = (p / "overview.md").read_text(encoding="utf-8")
+    rel = f"products/{slug}/overview.md"
+    for label in ("Agents merge", "Merging deploys by itself"):
+        if len(re.findall(rf"^- {label}\b", ov, re.M)) > 1:
+            bad.append(f"{rel}: more than one '{label}' line, which is unclear, so a person merges")
+    if raw(ov, "Agents merge").strip().rstrip(".").lower() != "yes":
+        bad.append(f"{rel}: 'Agents merge' is {raw(ov, 'Agents merge') or 'not set'}, so a person merges")
+    if raw(ov, "Merging deploys by itself").strip().rstrip(".").lower() != "no":
+        bad.append(f"{rel}: 'Merging deploys by itself' is {raw(ov, 'Merging deploys by itself') or 'not set'}; an agent merges only where merging does not deploy")
+    for n, line in enumerate(ov.splitlines(), 1):
+        if re.search(r"\bmerg", line, re.I) and not re.match(r"- (Agents merge|Merging deploys by itself)\b", line):
+            bad.append(f"{rel}:{n}: names merging; the stricter product rule wins, so a person merges until the owner rewrites the line")
+    for label in ("Acceptance test command", "Check command"):
+        if not raw(ov, label):
+            bad.append(f"{rel}: '{label}' is not set")
+    if yes_no(t, "Can be undone") != "yes":
+        owner = owner_of(p).strip().lower()
+        mine = item_deploys(p, item_id, t)
+        last = mine[-1] if mine else {}
+        if not (last and item_id in last["named"] and not last["Result"] and last.get("Go at")
+                and owner and last.get("Go by", "").strip().lower() == owner and same(last["commits"].get(item_id, ""), proved_commit(t))):
+            bad.append(f"{item_id} can't be undone: the owner must name it in a go first, on its proved commit {proved_commit(t) or '(none)'}, "
+                       f"and until then it stays an open PR (go {slug} <owner> {item_id})")
+    bad += ci_gaps(p, t) + lessons_missing(p) + shared_pr(p, item_id, t, tree or item_tree(slug, f, item_id), check_base(f, item_id, proved_commit(t)))
+    if bad:
+        print(f"no: a person merges {item_id}. Why:")
+        for b in bad:
+            print(f"  - {b}")
+        sys.exit(1)
+    print(f"yes: agents may merge {item_id}. Merge it, then deploy only under the release approval, after can-deploy says yes.")
+
+
+def stop(slug, item_id, who=None, *why):
+    p, kind, path = find_item(slug, item_id)
+    if kind == "item":
+        main, allowed, after = path, ("design", "build"), "a deploy that went wrong takes its rollback under its go (process/1-item.md, Ship)"
+    elif kind == "cycle":
+        main, allowed, after = path / "cycle.md", tuple(CYCLE_STAGES[:5]), f"a release that went wrong takes its rollback ({OLD}/process/9-release-watch.md)"
+    else:
+        fail(f"{item_id} is a {kind}; stop is for items and 5.x cycles. A prototype is dropped (Decision drop, process/0-prototype.md).")
+    if not (who or "").strip() or not " ".join(why).strip():
+        fail(f"stop needs who and why: stop {slug} {item_id} <who> <why>")
+    t = main.read_text(encoding="utf-8")
+    cur = stage_of(t)
+    if cur == "stopped":
+        fail(f"{item_id} is already stopped.")
+    if cur not in allowed:
+        fail(f"{item_id} is at {cur}; stop works at {', '.join(allowed)}. Instead, {after}.")
+    t = re.sub(r"^- Stage: \w+", lambda m: f"- Stage: stopped\n- Stopped by: {who}, {TODAY}\n- Stopped because: {' '.join(why)}", t, count=1, flags=re.M)
+    main.write_text(t, encoding="utf-8")
+    print(f"{item_id}: {cur} -> stopped")
+
+
+def brief(role=None, slug=None, ref=None, second=None):
+    """A role's rules from process/agents.md and the facts it needs, with full paths. The attacker's brief holds no Maker notes and no item path;
+    the second Maker's holds nothing of the first build."""
+    if role not in ROLES or (second and second != "second") or (second and role != "maker"):
+        fail("Usage: brief bridge | scout | maker | attacker | devops [slug] [ID, or D# for devops] [second, for the second Maker]")
+    text = (ROOT / "process" / "agents.md").read_text(encoding="utf-8")
+    title = "DevOps" if role == "devops" else role.title()
+    m = re.search(rf"^### {title}\b.*?(?=^#{{2,3}} |\Z)", text, re.M | re.S)
+    out = [m.group().rstrip() if m else f"### {title}\n(process/agents.md has no section for this role yet)", "", "## Facts"]
+    if role != "attacker":
+        out.append(f"- Workspace: {ROOT} (commands: python3 -I {ROOT / 'tools' / 'spiral.py'} <command>)")
+    if slug:
+        p, code = product(slug)
+        ov = (p / "overview.md").read_text(encoding="utf-8")
+        if role != "attacker":
+            out += [f"- Product overview: {p / 'overview.md'}", f"- Deploys: {p / 'deploys.md'}"]
+        if ref and role == "devops" and re.fullmatch(r"D\d+", ref):
+            out += devops_facts(p, slug, ref)
+        elif ref:
+            p, kind, f = find_item(slug, ref)
+            if kind != "item":
+                fail(f"{ref} is a {kind}; brief takes an item ID (or a D# for devops).")
+            t = f.read_text(encoding="utf-8")
+            if role == "attacker":
+                out += attacker_facts(p, slug, ref, f, t, ov)
+            elif second:
+                out += second_facts(p, slug, ref, f, t)
+            else:
+                wt = item_tree(slug, f, ref)
+                br = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip() if wt.is_dir() else ""
+                out += [f"- Item: {ref} at {stage_of(t)}: {f}", f"- Proof folder: {f.parent / f'{ref}-proof'}",
+                        f"- Worktree: {wt}" + (f" (branch {br})" if br else " (not made yet: checkout, or the Orca worktree)")]
+                if role == "maker" and two_builds(t):
+                    out.append("- Two builds: you are the first Maker. The second Maker builds blind from the same plan; your branch goes on, theirs never merges.")
+    print("\n".join(out))
+
+
+def plan_facts(t):
+    """What both Makers and the attacker get: the request, the plan, the owner's answers, the criteria, the values and the reference."""
+    out = [f"- Request: {raw(t, 'Request')}", f"- Sharpened request and plan: {raw(t, 'Sharpened request')}",
+           f"- Reference to compare with: {raw(t, 'Reference to compare with')}", f"- Can be undone: {raw(t, 'Can be undone')}"]
+    out += [f"- Owner answer: {r[0]} {r[1]}" for r in item_rows(t, QUESTIONS) if len(r) > 1 and r[0]]
+    out += [f"- Criterion {r[0]} ({r[2]}): {r[1]}" for r in criteria(t)]
+    out += [f"- Expected value: {r[0]}, read in {r[1]}, expected {r[2]}" for r in [(r + [""] * 5)[:5] for r in item_rows(t, VALUES)] if r[0]]
+    return out
+
+
+def second_facts(p, slug, iid, f, t):
+    wt = item_tree(slug, f, iid)
+    first = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip() if wt.is_dir() else ""
+    branch = second_build(t)[1] or (f"{first}-second" if first and first != "HEAD" else f"feat/{iid}-{item_name(f)}-second")
+    base = field((p / "overview.md").read_text(encoding="utf-8"), "Default branch") or "main"
+    return [f"- Item: {iid} {item_name(f)}", f"- Your branch: {branch}, from {base}, in your own clone; it never merges"] + plan_facts(t) + [
+        "- When both builds are done, give Bridge your branch and commit for the Second build line. You see the first build only after that."]
+
+
+def attacker_facts(p, slug, iid, f, t, ov):
+    wt = item_tree(slug, f, iid)
+    branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=wt, capture_output=True, text=True).stdout.strip() if wt.is_dir() else ""
+    rnd = number(raw(t, "Round"))
+    reviewed = [r for r in item_rows(t, REVIEWERS) if r and r[0]]
+    out = [f"- Item: {iid} {item_name(f)}", f"- Repo: {raw(ov, 'Repo URL') or '(not set in the overview: ask Bridge)'}",
+           f"- Branch: {branch or '(ask Bridge)'}", f"- Commit to review: {proved_commit(t) or '(not proved yet)'}",
+           f"- Round: {rnd + 1 if reviewed else max(rnd, 1)}"] + plan_facts(t)
+    out.append("- List your own cases before you open the diff or the Maker's tests, and say where they are (Cases listed before the diff). "
+               "Each hit comes with a failing test, and you mark each serious or minor (process/1-item.md, Attack).")
+    if first_word(field(ov, "Has a UI")) == "yes":
+        out.append("- Has a UI: run it; at phone width (390 px) and full width, try the main task, wrong input, back and refresh; compare with the reference full size and cropped.")
+    if yes_no(t, "Output comes from a model") == "yes":
+        out.append("- Output comes from a model: check the eval set version and its threshold, run the earlier cases, keep pinned versions, and zero safety failures.")
+    log = f.parent / f"{iid}-proof" / "bug-fix-test.log"
+    if log.is_file():
+        text = log.read_text(encoding="utf-8", errors="replace")
+        base = re.search(r"^Commit before the fix: (\S+)", text, re.M)
+        code = re.search(r"^Exit code before the fix: (.+)$", text, re.M)
+        before = text.split("--- before the fix ---\n", 1)[-1].split("\n--- at the fix ---", 1)[0]
+        cmd = raw(t, "Bug fix test")
+        for x in sorted({v for q in (f, f.parent, wt, ROOT, work_root()) for v in (str(q), q.as_posix(), str(q).replace("\\", "\\\\"))} | {f.name, f.stem},
+                        key=len, reverse=True):
+            before, cmd = (re.sub(re.escape(x), "<path>", s, flags=re.I) for s in (before, cmd))
+        out.append(f"- Bug fix test: {cmd}. On the commit before the fix ({base.group(1) if base else '?'}) it exited "
+                   f"{code.group(1) if code else '?'} with this output:\n```\n{before.strip()[-2000:]}\n```\n"
+                   "  Confirm it failed because of the bug, not an import or a crash (Failed because of the bug).")
+    return out
+
+
+def devops_facts(p, slug, did):
+    d = next((r for r in deploy_rows(p) if r["Deploy"] == did), None)
+    if not d:
+        fail(f"No deploy {did} in products/{slug}/deploys.md.")
+    paths = {i: path for k, i, path, s in items(p) if k == "item"}
+    out = [f"- Deploy {did}: {d['Stage']}, go {d.get('Go by')} at {d.get('Go at')}; Commit {d.get('Commit') or '(can-deploy writes it)'}, "
+           f"Checked at {d.get('Checked at') or '(not yet)'}, Result {d['Result'] or '(open)'}", f"- Item: {d['Item']}"]
+    for i in d["commits"]:
+        t = paths[i].read_text(encoding="utf-8") if i in paths else ""
+        out.append(f"  - {i}: {paths.get(i, '(no item file)')}; can be undone {raw(t, 'Can be undone')}; schema changes {raw(t, 'Schema changes')}; "
+                   f"rollback tried: {raw(t, 'Rollback tried')}; safety check: {raw(t, 'Safety check') or '(not yet)'}")
+    out.append(f"- Before deploying: python3 -I {ROOT / 'tools' / 'spiral.py'} can-deploy {slug} {did} [repo] [live commit]. "
+               "After it: Values seen, what was read with the time, the item's values as read at this stage, then Result "
+               "(ok, rolled back with the time, or not deployed).")
+    return out
 
 
 # Prototypes (process/0-prototype.md). The owner's choices for the stage live here, one place each.
@@ -928,10 +2137,6 @@ def prototype_name(f):
     return re.match(r"\d{4}-\d\d-\d\d-[A-Z]+-P-\d+-(.+)\.md$", f.name).group(1)
 
 
-def owner_of(p):
-    return field((p / "overview.md").read_text(encoding="utf-8"), "Owner")
-
-
 def keep_gap(p, name):
     owner = owner_of(p)
     if not name:
@@ -948,7 +2153,7 @@ def new_prototype(slug, name, *words):
     unknown = [w for w in words if w not in PROTOTYPE_ENTRY]
     if missing or unknown:
         lines = [f"  - {w}: {PROTOTYPE_ENTRY[w]}" for w in missing] + [f"  - {w}: not an entry check word" for w in unknown]
-        fail("Not prototype first: start at intake instead (new-intake, process/1-intake.md). Each word confirms one line of the entry check; "
+        fail("Not prototype first: start as an item instead (new-item, process/1-item.md). Each word confirms one line of the entry check; "
              "missing or unknown:\n" + "\n".join(lines) + f"\nWhen every line is true: new-prototype {slug} {name} " + " ".join(PROTOTYPE_ENTRY))
     d = p / "prototypes"
     d.mkdir(exist_ok=True)
@@ -959,7 +2164,7 @@ def new_prototype(slug, name, *words):
     end = add_working_days(start, PROTOTYPE_TIME_BOX_DAYS)
     s = stamp((ROOT / "templates" / "prototype.md").read_text(encoding="utf-8")).replace("<short title>", f"{pid} {name}")
     s = s.replace("- Date:", f"- Date: {TODAY}", 1).replace("- Owner:", f"- Owner: {owner_of(p)}", 1)
-    s = s.replace("the request starts at intake instead.\n", "the request starts at intake instead.\n" + "".join(f"- [x] {line}\n" for line in PROTOTYPE_ENTRY.values()), 1)
+    s = s.replace("the request starts as an item instead.\n", "the request starts as an item instead.\n" + "".join(f"- [x] {line}\n" for line in PROTOTYPE_ENTRY.values()), 1)
     s = s.replace("- Time box start:", f"- Time box start: {start:{WHEN}}", 1).replace("- Time box end:", f"- Time box end: {end:{WHEN}}", 1)
     f.write_text(s, encoding="utf-8")
     print(f"Created {f.relative_to(ROOT).as_posix()}. Time box ends {end:{WHEN}}. Copy the request in word for word, build it in a sandbox "
@@ -967,7 +2172,7 @@ def new_prototype(slug, name, *words):
 
 
 def prototype_gate(p, item_id, t):
-    bad = [f"entry check not ticked: {line} (if it is not true, the request starts at intake)" for line in PROTOTYPE_ENTRY.values() if not ticked(t, line)]
+    bad = [f"entry check not ticked: {line} (if it is not true, the request starts as an item)" for line in PROTOTYPE_ENTRY.values() if not ticked(t, line)]
     bad += [f"guards: tick '{g}'" for g in PROTOTYPE_GUARDS if not ticked(t, g)]
     if not raw(t, "Request"):
         bad.append("Request: copy the request in word for word")
@@ -998,7 +2203,9 @@ def advance_prototype(p, item_id, f):
     if cur not in PROTOTYPE_STAGES:
         fail(f"{f.relative_to(ROOT).as_posix()} has no valid '- Stage:' line ({', '.join(PROTOTYPE_STAGES)}).")
     if cur == "accepted":
-        fail(f"{item_id} is already accepted: the work goes on in intake {field(t, 'Intake opened on keep')} and the lane it routes to. Nothing moves from a prototype to a lane, release or ship.")
+        if field(t, "Intake opened on keep") and not field(t, "Item opened on keep"):
+            fail(f"{item_id} is already accepted: the work goes on from 5.x intake {field(t, 'Intake opened on keep')}, as an item whose From line names it. Nothing moves from a prototype to build, a merge or a deploy.")
+        fail(f"{item_id} is already accepted: the work goes on in item {field(t, 'Item opened on keep')}, from design. Nothing moves from a prototype to build, a merge or a deploy.")
     if cur == "dropped":
         fail(f"{item_id} is already dropped.")
     decision, by = first_word(field(t, "Decision")), field(t, "Decided by")
@@ -1033,17 +2240,13 @@ def advance_prototype(p, item_id, f):
         t = re.sub(r"^(- Decided by \(only the product owner can keep\):).*$", r"\1", t, count=1, flags=re.M)
     if nxt == "accepted":
         _, code = product(p.name)
-        path, iid = make_intake(p, code, prototype_name(f))
-        it = path.read_text(encoding="utf-8").replace("- Date received:", f"- Date received: {TODAY}", 1)
-        it = it.replace("- From (who asked, where):", f"- From (who asked, where): {raw(t, 'From')}", 1)
-        it = it.replace("- Original request (copied word for word):", f"- Original request (copied word for word): {raw(t, 'Request')}", 1)
-        it = it.replace("- From prototype (its ID, when the request started as one):", f"- From prototype (its ID, when the request started as one): {item_id}", 1)
-        path.write_text(it, encoding="utf-8")
-        t = re.sub(r"^- Intake opened on keep:.*$", f"- Intake opened on keep: {iid}", t, count=1, flags=re.M)
+        path, iid = make_item(p, code, prototype_name(f), {"From": f"{raw(t, 'From')}; prototype {item_id}", "Request": raw(t, "Request"),
+                                                           "Sharpened request": f"Tryout notes from {item_id}: {raw(t, 'Tryout notes')}"})
+        t = setv(t, "Item opened on keep", iid) if "- Item opened on keep" in t else re.sub(r"^- Intake opened on keep:.*$", f"- Item opened on keep: {iid}", t, count=1, flags=re.M)
     f.write_text(t, encoding="utf-8")
     print(f"{item_id}: {cur} -> {nxt}")
     if nxt == "accepted":
-        print(f"Opened intake {iid}: {path.relative_to(ROOT).as_posix()}. Next: intake (process/1-intake.md), with the tryout notes as evidence.")
+        print(f"Opened item {iid} at design: {path.relative_to(ROOT).as_posix()}. Next: design (process/1-item.md), with the tryout notes as evidence.")
 
 
 def extend(slug, item_id, who):
@@ -1074,7 +2277,7 @@ def prototype_errors():
             bad.append(f"{rel}: '- Stage:' must be one of {', '.join(PROTOTYPE_STAGES)}")
             continue
         if s in ("prototype", "tryout"):
-            bad += [f"{rel}: entry check not ticked: {line}; the request starts at intake" for line in PROTOTYPE_ENTRY.values() if not ticked(t, line)]
+            bad += [f"{rel}: entry check not ticked: {line}; the request starts as an item" for line in PROTOTYPE_ENTRY.values() if not ticked(t, line)]
         end = time_box_end(t)
         if s == "prototype" and not end:
             bad.append(f"{rel}: time box end missing or unreadable")
@@ -1107,53 +2310,52 @@ def merged_prototypes():
                 if pat.search(name) and sha not in mainline and subprocess.run(["git", "merge-base", "--is-ancestor", sha, ref], cwd=repo).returncode == 0:
                     hits.append(f"branch {name}")
             if hits:
-                bad.append(f"products/{p.name}: prototype {i} merged to {base} in {repo} ({hits[0]}); prototype code never merges, a lane rebuilds it or covers it with tests")
+                bad.append(f"products/{p.name}: prototype {i} merged to {base} in {repo} ({hits[0]}); prototype code never merges, an item rebuilds it or covers it with tests")
     return bad
 
 
 def advance(slug, item_id, tree=None):
     p, kind, path = find_item(slug, item_id)
+    if kind == "item":
+        return advance_item(p, item_id, path, tree)
     if kind == "cycle":
         main, stages, check_fn = path / "cycle.md", CYCLE_STAGES, cycle_gate
     elif kind == "fast lane":
         main, stages, check_fn = path, FAST_STAGES, fast_gate
-    elif kind == "simple":
-        main, stages, check_fn = path, SIMPLE_STAGES, simple_gate
     elif kind == "prototype":
         return advance_prototype(p, item_id, path)
+    elif kind == "intake":
+        fail(f"{item_id} is an intake from 5.x; only prototypes, items, 5.x cycles and fast lane items have stages. An open intake goes on as a "
+             f"new item: new-item, with its request copied and its ID on the From line ({OLD}/process/1-intake.md).")
     else:
-        fail(f"{item_id} is an {kind}; only prototypes, cycles, simple lane items and fast lane items have stages.")
+        fail(f"{item_id} is an {kind}; only prototypes, items, 5.x cycles and fast lane items have stages.")
     cur = stage_of(main.read_text(encoding="utf-8"))
+    if cur == "stopped":
+        fail(f"{item_id} is already stopped.")
     if cur not in stages:
         fail(f"{main.relative_to(ROOT)} has no valid '- Stage:' line.")
-    missing = check_fn(path, cur, tree) if kind == "simple" else check_fn(path, cur)
+    missing = check_fn(path, cur)
     if missing:
         print(f"{item_id} stays at {cur}. Missing:")
         for m in missing:
             print(f"  - {m}")
+        print(f"5.2.0 steps: {OLD}/process/{CYCLE_STEPS.get(cur, '10-review.md') if kind == 'cycle' else 'fast-lane.md'}")
         sys.exit(1)
     nxt = stages[stages.index(cur) + 1]
     if kind == "cycle" and nxt == "release" and not (path / "release.md").exists():
         nxt = "review"
     set_stage(main, nxt)
-    if kind == "simple" and nxt == "done":
-        t = main.read_text(encoding="utf-8")
-        units = f"{effort_total(t)} of {simple_budget(p)}"
-        main.write_text(re.sub(r"^- Total units:[ \t]*(\d+ of \d+)?[ \t]*", f"- Total units: {units}            ", t, count=1, flags=re.M), encoding="utf-8")
-        print(f"Total effort units: {units}.")
     print(f"{item_id}: {cur} -> {nxt}")
+    if nxt != "done":
+        print(f"5.2.0 steps: {OLD}/process/{CYCLE_STEPS.get(nxt, '10-review.md') if kind == 'cycle' else 'fast-lane.md'}")
 
 
 def product_summary(p, code):
     ov = (p / "overview.md").read_text(encoding="utf-8")
-    active = [(i, path, s) for k, i, path, s in items(p) if k == "cycle" and s != "done"]
-    simple = [(i, path, s) for k, i, path, s in items(p) if k == "simple" and s not in ("done", "closed")]
+    active = [(i, path, s) for k, i, path, s in items(p) if k == "cycle" and s not in ("done", "stopped")]
+    open_items = [(i, path, s) for k, i, path, s in items(p) if k == "item" and s not in ("done", "stopped")]
     points = sum(number(field((path / "cycle.md").read_text(encoding="utf-8"), "Total points this cycle")) for i, path, s in active)
-    points += sum(number(field(path.read_text(encoding="utf-8"), "Points")) for i, path, s in simple)
-    units = sum(effort_total((path / "cycle.md").read_text(encoding="utf-8")) for i, path, s in active)
-    budget = number(field(ov, "Effort budget per cycle"))
-    if active:
-        budget = sum(cycle_budget((path / "cycle.md").read_text(encoding="utf-8"), budget) for i, path, s in active)
+    points += sum(number(raw(path.read_text(encoding="utf-8"), "Points")) for i, path, s in open_items)
     last_gate = ""
     for k, i, path, s in items(p):
         if k == "cycle" and (path / "eval-report.md").exists():
@@ -1163,15 +2365,15 @@ def product_summary(p, code):
     top = max(risks, key=lambda r: int(r[4]), default=None)
     incidents = [i for k, i, path, s in items(p) if k == "incident" and s != "closed"]
     return {"owner": field(ov, "Owner"), "active": ", ".join(f"{i} {s}" for i, path, s in active) or "none",
-            "simple": ", ".join(f"{i} {s}" for i, path, s in simple) or "none",
-            "points": points, "units": units, "budget": budget, "last_gate": last_gate or "none yet",
+            "items": ", ".join(f"{i} {s}" for i, path, s in open_items) or "none",
+            "points": points, "last_gate": last_gate or "none yet",
             "top_risk": f"{top[0]} {top[1]} ({top[4]})" if top else "", "top_score": int(top[4]) if top else 0,
             "incidents": ", ".join(incidents)}
 
 
 def board():
-    rows = ["| Product (code) | Owner | Active cycles (stage) | Simple lane items (stage) | Last gate | Top open risk (score) | Points in progress | Effort units / budget per cycle | Open incidents | Waiting on a person |",
-            "|----------------|-------|-----------------------|---------------------------|-----------|-----------------------|--------------------|---------------------------------|----------------|---------------------|"]
+    rows = ["| Product (code) | Owner | Active cycles (stage) | Items (stage) | Last gate | Top open risk (score) | Points in progress | Open incidents | Waiting on a person |",
+            "|----------------|-------|-----------------------|---------------|-----------|-----------------------|--------------------|----------------|---------------------|"]
     waiting = {}
     for e in inbox_entries():
         waiting[e[2]] = waiting.get(e[2], 0) + 1
@@ -1180,9 +2382,9 @@ def board():
             continue
         _, code = product(p.name)
         s = product_summary(p, code)
-        rows.append(f"| {p.name} ({code}) | {s['owner']} | {s['active']} | {s['simple']} | {s['last_gate']} | {s['top_risk']} | {s['points']} | {s['units']} / {s['budget'] or 'not set'} | {s['incidents']} | {waiting.get(p.name, 0)} |")
+        rows.append(f"| {p.name} ({code}) | {s['owner']} | {s['active']} | {s['items']} | {s['last_gate']} | {s['top_risk']} | {s['points']} | {s['incidents']} | {waiting.get(p.name, 0)} |")
         bl = p / "backlog.md"
-        lines = [f"| {i} | {k} | {s_}{', time box ran out' if k == 'prototype' and s_ == 'prototype' and (time_box_end(path.read_text(encoding='utf-8')) or now()) <= now() else ''} | `{path.relative_to(ROOT).as_posix()}` |" for k, i, path, s_ in items(p) if s_ not in ("done", "closed", "routed", "accepted", "dropped")]
+        lines = [f"| {i} | {k} | {s_}{', time box ran out' if k == 'prototype' and s_ == 'prototype' and (time_box_end(path.read_text(encoding='utf-8')) or now()) <= now() else ''} | `{path.relative_to(ROOT).as_posix()}` |" for k, i, path, s_ in items(p) if s_ not in ("done", "closed", "routed", "accepted", "dropped", "stopped", "moved")]
         replace_block(bl, "items", "| ID | Kind | Stage or status | File |\n|----|------|-----------------|------|\n" + "\n".join(lines), "## Open items (generated by `tools/spiral.py board`; do not edit)")
     replace_block(ROOT / "portfolio.md", "board", "\n".join(rows), None)
     print("portfolio.md and each backlog.md updated.")
@@ -1199,6 +2401,23 @@ def replace_block(path, name, body, heading):
     path.write_text(t, encoding="utf-8")
 
 
+def go_line(p):
+    """One inbox line per product: what waits for the owner's go, items that can't be undone named apart. Items a go can't cover yet are left out."""
+    stages, err = release_stages(p)
+    if err:
+        return err if [i for k, i, path, s in items(p) if k == "item" and s == "ship"] else ""
+    waiting, files, parts = waiting_for_go(p, stages), {i: path for k, i, path, s in items(p) if k == "item"}, []
+    for st in stages:
+        ready = [i for i, (at, undo, waits) in sorted(waiting.items()) if waits and at == st and not go_gaps(p, i, files[i], files[i].read_text(encoding="utf-8"))]
+        yes = [i for i in ready if waiting[i][1] == "yes"]
+        cant = [i for i in ready if i not in yes]
+        if ready:
+            text = (", ".join(yes) + (f"; can't be undone, name each in the go: {', '.join(cant)}" if cant else "")
+                    if yes else f"naming each, as they can't be undone: {', '.join(cant)}")
+            parts.append((f"({st}) " if len(stages) > 1 else "") + text)
+    return "say go to deploy " + "; ".join(parts) + (f" ({release_note(p)})" if release_note(p) else "") if parts else ""
+
+
 def inbox_entries():
     out = []
     for p in sorted((ROOT / "products").iterdir()) if (ROOT / "products").exists() else []:
@@ -1206,17 +2425,38 @@ def inbox_entries():
             continue
         _, code = product(p.name)
         risk = product_summary(p, code)["top_score"]
-        budget = number(field((p / "overview.md").read_text(encoding="utf-8"), "Effort budget per cycle"))
+        line = go_line(p)
+        if line:
+            out.append((2, -risk, p.name, "", line, p / "deploys.md"))
         for kind, i, path, s in items(p):
             main = path / "cycle.md" if kind == "cycle" else path
             t = main.read_text(encoding="utf-8")
             ask = None
+            if s == "stopped":
+                continue
             if kind == "incident" and s != "closed":
                 sev = number(field(t, "Severity"))
                 out.append((0 if sev == 1 else 1, -risk, p.name, i, f"incident {s} (severity {sev or '?'})", main))
                 continue
+            if kind == "item":
+                asks = []
+                if s == "build":
+                    serious_log(main, i, hits(t))
+                    round_log(main, i, t)
+                if s in ("design", "build") and open_questions(t):
+                    asks.append("answer the open questions (only the owner can)")
+                plan = plan_gaps(p, t)
+                if plan and (s == "build" or (s == "design" and not [g for g in design_gaps(p, t) if g not in plan])):
+                    asks.append("approve the plan (Plan approved: their words, who and when)")
+                if s in ("design", "build", "ship") and beyond_gaps(p, t):
+                    asks.append("approve the work beyond the plan, or it comes out")
+                why = owner_decides(p, main, i, t) if s == "build" else ""
+                if why:
+                    asks.append(f"{why}: decide (accept or fix more for each hit, or send it back or stop it)")
+                for a in asks:
+                    out.append((3, -risk, p.name, i, a, main))
             if kind == "intake" and s == "open" and re.search(r"Final score:[ \t]*\d", t):
-                ask = (4, "confirm the route and delegation")
+                ask = (4, "a 5.x intake: it goes on as an item (new-item, its ID on the From line)")
             if kind == "fast lane" and s == "review" and fast_gate(path, "review"):
                 ask = (5, "approve and merge")
             if kind == "cycle":
@@ -1232,19 +2472,6 @@ def inbox_entries():
                     ask = (2, "say go for the next release stage")
                 if s == "review" and first_word(field(t, "Gate decision")) not in ("go", "change", "stop"):
                     ask = (3, "make the gate decision (go, change or stop)")
-                limit = cycle_budget(t, budget)
-                if limit and effort_total(t) > limit and not over_budget_yes(t):
-                    out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {limit} units)", main))
-            if kind == "simple" and s not in ("done", "closed"):
-                if s == "intake" and criteria(t) and not (ticked(t, "Criteria approved") and field(t, "Criteria approved by")):
-                    ask = (3, "approve the acceptance criteria")
-                if s == "look" and not field(t, "Looked at and merged by"):
-                    ask = (4, "check each criterion against its proof, then merge")
-                if s == "ship":
-                    ask = (2, "turn the flag off once to try the rollback, then on for everyone")
-                sb = simple_budget(p)
-                if effort_total(t) > sb and not over_budget_yes(t):
-                    out.append((3, -risk, p.name, i, f"approve going over the effort budget ({effort_total(t)} of {sb} units)", main))
             if kind == "prototype" and s == "tryout" and first_word(field(t, "Decision")) not in ("keep", "change", "drop"):
                 ask = (5, "try the prototype, then keep, change or drop (only the product owner keeps)")
             if kind == "prototype" and s == "prototype" and (time_box_end(t) or now()) <= now() and not first_word(field(t, "Decision")) == "drop":
@@ -1259,7 +2486,7 @@ def inbox():
     if not entries:
         print("Nothing waits on a person.")
     for prio, risk, slug, i, what, path in entries:
-        print(f"{slug} {i}: {what}  ({path.relative_to(ROOT)})")
+        print(f"{slug}{' ' + i if i else ''}: {what}  ({path.relative_to(ROOT).as_posix()})")
 
 
 # Process evals
@@ -1290,10 +2517,10 @@ def process_eval(cmd, answers=None):
         sys.exit(1)
 
 
-COMMANDS = {"new-product": new_product, "new-prototype": new_prototype, "extend": extend, "new-intake": new_intake, "new-cycle": new_cycle,
-            "new-fast-lane": new_fast_lane, "new-simple": new_simple, "prove": prove, "escalate": escalate, "new-incident": new_incident, "new-nightly": new_nightly, "check": check,
-            "tools": tools, "checkout": checkout, "cleanup": cleanup, "scratch": scratch,
-            "advance": advance, "board": board, "inbox": inbox, "process-eval": process_eval}
+COMMANDS = {"new-product": new_product, "new-prototype": new_prototype, "extend": extend, "new-item": new_item, "new-incident": new_incident,
+            "new-nightly": new_nightly, "check": check, "tools": tools, "checkout": checkout, "cleanup": cleanup, "scratch": scratch,
+            "advance": advance, "prove": prove, "go": go, "can-merge": can_merge, "can-deploy": can_deploy, "send-back": send_back,
+            "stop": stop, "brief": brief, "board": board, "inbox": inbox, "process-eval": process_eval}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

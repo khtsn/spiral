@@ -38,5 +38,5 @@ Anything an agent reads as guidance: AGENTS.md, CLAUDE.md, system and task promp
 - When an agent breaks a written rule: the fix is a check, not more prose.
 
 ## Who runs it
-- Audit agent: the no-prose audit row in `process/3-delegate.md`. It may write checks and tests on a branch and run ablations in a sandbox.
-- A person approves deletions of prose and merges the new checks.
+- Audit agent: the no-prose audit row in `process/agents.md`. It may write checks and tests on a branch and run ablations in a sandbox.
+- A person approves deletions of prose. Who merges the new checks: `process/1-item.md`, Who merges.

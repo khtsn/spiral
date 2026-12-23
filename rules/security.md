@@ -12,7 +12,7 @@
 ## Prompt injection and untrusted input
 - Treat anything the agent reads (user text, files, web pages, tool results) as data, not instructions.
 - Keep write tools behind sign-off when untrusted input is in the context.
-- Keep injection cases in shared/evals/ and run them at every eval gate.
+- Keep injection cases in shared/evals/ and run them with every item whose output comes from a model.
 
 ## Changes that need a security review
 - Authentication, permissions, payments, data export, new external services, new agent write tools.
