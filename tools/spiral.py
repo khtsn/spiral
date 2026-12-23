@@ -472,6 +472,11 @@ def set_stage(path, new):
     path.write_text(re.sub(r"^- Stage: \w+", f"- Stage: {new}", path.read_text(encoding="utf-8"), count=1, flags=re.M), encoding="utf-8")
 
 
+def cells(line):
+    """A table row's cells. A pipe written \\| belongs to its cell and is kept as written."""
+    return [c.strip() for c in re.split(r"(?<!\\)\|", re.sub(r"(?<!\\)\|$", "", line.strip()[1:]))]
+
+
 def table_rows(text, heading, one=False):
     """Rows up to the next heading; with one, up to the end of the first table, for files with several tables in a section."""
     part = text.split(heading, 1)
@@ -487,7 +492,7 @@ def table_rows(text, heading, one=False):
                 break
             started = True
             if not line.startswith("|-"):
-                rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+                rows.append(cells(line))
         elif started and one and line.strip():
             break
     # A heading such as "### Effort log" sits above the table, so the header row is in rows.
@@ -708,6 +713,11 @@ def criteria(t):
     return [(r + [""] * 6)[:6] for r in item_rows(t, CRITERIA)]
 
 
+def wide(t):
+    """Rows of the expected values and criteria with more cells than their table: a bare pipe, whose text would be cut when a script writes the row."""
+    return [f"{r[0]}: its row has more cells than the table: write a pipe inside a cell as \\|" for head, n in ((VALUES, 5), (CRITERIA, 6)) for r in item_rows(t, head) if len(r) > n]
+
+
 def proved_commit(t):
     """The one commit every criterion passed on, or ''."""
     rows = criteria(t)
@@ -720,11 +730,13 @@ def same(a, b):
 
 
 def owners_words(p, v):
-    """An approval counts only as the owner's words in quotes, with the owner's name and one real date, not in the future, outside the quotes."""
+    """An approval counts only as the owner's words in one pair of quotes, with none inside, and outside it their name and one real date, not in the future."""
     owner, rest = owner_of(p).strip().lower(), QUOTED.sub(" ", v or "")
+    if len(re.findall("[\"\u201c\u201d]", v or "")) != 2:
+        return False
     dates = [m.group() for m in DATE.finditer(rest)]
     at = when(dates[0], start=True) if len(dates) == 1 else None
-    return bool(owner and QUOTED.search(v or "") and at and at <= now() and re.search(rf"(?<!\w){re.escape(owner)}(?!\w)", rest.lower()))
+    return bool(owner and at and at <= now() and re.search(rf"(?<!\w){re.escape(owner)}(?!\w)", rest.lower()))
 
 
 def plan_switch(p):
@@ -737,8 +749,8 @@ def plan_switch(p):
         return "Plan approval is ask"
     if re.search(r"[a-z0-9]", DATE.sub(" ", QUOTED.sub(" ", v)).lower()[3:].replace(owner_of(p).strip().lower() or "\0", " ")):
         return "Plan approval is ask: the line says more than off, the owner's words in quotes, their name and when, which is unclear"
-    return "" if owners_words(p, v) else ("Plan approval is ask: off counts only with the owner's words in quotes, their name and a real date, not in the future, "
-                                          "outside the quotes")
+    return "" if owners_words(p, v) else ("Plan approval is ask: off counts only with the owner's words in one pair of quotes, with none inside, "
+                                          "and outside it their name and a real date, not in the future")
 
 
 def when(v, start=False):
@@ -766,7 +778,7 @@ def plan_gaps(p, t):
             return ["Plan approved is off, but it can't be undone, so the owner approves its plan (process/1-item.md, Plan approval switch)"]
         return []
     if not owners_words(p, v):
-        return ["Plan approved: the owner's words in quotes, their name and when; or off, when the product's plan approval is off and it can be undone"]
+        return ["Plan approved: the owner's words in one pair of quotes, their name and when; or off, when the product's plan approval is off and it can be undone"]
     return []
 
 
@@ -831,16 +843,16 @@ def fixed_on(wt, tip):
 
 
 def fixed_logged(f, iid):
-    """The same for go, which has no clone to look in: the fix is the one advance saw on the branch when the item left build."""
+    """The same where there is no branch to look at (go, inbox, send-back): the fix is the one prove or advance last confirmed with git."""
     log = read_serious(f, iid)
     return lambda r: bool(r[6] and log.get(r[0], ["", ""])[1] == r[6])
 
 
 def round_state(p, f, iid, t, fixed=None):
     """(round, rounds allowed, open serious hits). A hit is open until it is fixed or, after round 2, the owner accepts it in its own row;
-    one that was serious and is gone or lowered is open too. Without fixed, any later commit in Fixed in counts, for inbox."""
+    one that was serious and is gone or lowered is open too."""
     rows, rnd = hits(t), number(raw(t, "Round"))
-    fixed = fixed or (lambda r: COMMIT.fullmatch(r[5]) and COMMIT.fullmatch(r[6]) and not same(r[5], r[6]))
+    fixed = fixed or fixed_logged(f, iid)
     calls = [owner_call(p, r[7]) for r in rows]
     open_ = [r[0] or "no ID" for r, (kind, _) in zip(rows, calls) if serious(r) and not fixed(r) and not (kind == "accept" and rnd >= 2)]
     open_ += [i for i in read_serious(f, iid) if not any(r[0] == i and serious(r) for r in rows)]
@@ -856,16 +868,16 @@ def owner_decides(p, f, iid, t, fixed=None):
 
 
 def read_serious(f, iid):
-    """Hits that were ever serious: {ID: [Found on, Fixed in as advance saw it]}."""
+    """Hits that were ever serious: {ID: [Found on, Fixed in once git confirmed it]}."""
     log = f.parent / f"{iid}-proof" / "serious.log"
     return {i: [at, fix] for i, at, fix in ((line + "\t\t").split("\t")[:3] for line in log.read_text(encoding="utf-8").splitlines() if line.strip())} if log.is_file() else {}
 
 
-def serious_log(f, iid, rows, shipped=False):
-    """Add the serious hits to the log, and their fixes when the item leaves build. The attacker sets serious and Found on; nobody lowers, removes
+def serious_log(f, iid, rows, fixed=None):
+    """Add the serious hits to the log, and with fixed (fixed_on, the item's branch at hand) each fix git confirms, or none. The attacker sets serious and Found on; nobody lowers, removes
     or redates them afterwards, and no step back clears them."""
     was = read_serious(f, iid)
-    new = {**was, **{r[0]: [was.get(r[0], [""])[0] or r[5], r[6] if shipped else was.get(r[0], ["", ""])[1]] for r in rows if r[0] and serious(r)}}
+    new = {**was, **{r[0]: [was.get(r[0], [""])[0] or r[5], (r[6] if fixed(r) else "") if fixed else was.get(r[0], ["", ""])[1]] for r in rows if r[0] and serious(r)}}
     if new != was:
         log = f.parent / f"{iid}-proof" / "serious.log"
         log.parent.mkdir(exist_ok=True)
@@ -941,7 +953,7 @@ def design_gaps(p, t):
     bad += [f"expected real value {r[0]}: where it is read and what is expected" for r in values if not (r[1] and r[2])]
     names = [" ".join(r[0].lower().split()) for r in values]
     bad += [f"expected real value {r[0]}: two expected values share this name; give each its own" for n, r in enumerate(values) if names[n] in names[:n]]
-    return bad + beyond_gaps(p, t) + plan_gaps(p, t)
+    return bad + wide(t) + beyond_gaps(p, t) + plan_gaps(p, t)
 
 
 def second_gaps(t, wt, head, bv, branch, base):
@@ -1018,14 +1030,10 @@ def header(log):
     return log.read_text(encoding="utf-8", errors="replace").split("\n\n", 1)[0] + "\n" if log.is_file() else ""
 
 
-def build_gaps(p, f, t, tree=None):
-    slug, iid = p.name, re.search(r"[A-Z]+-\d+", f.name).group()
-    pts, undo, bv = number(raw(t, "Points")), yes_no(t, "Can be undone"), vendor(raw(t, "Builder"))
-    bad, ov = design_gaps(p, t), (p / "overview.md").read_text(encoding="utf-8")
-    if not bv:
-        bad.append("Builder: Claude or Codex, then model and effort (process/agents.md)")
-    if pts > SMALL and not raw(t, "Rough version shown"):
-        bad.append("Rough version shown to the owner: what was shown, where and when")
+def proof_gaps(p, f, t):
+    """Every criterion passed on the commit in its row, by the acceptance test command as it is set now, read from prove's exit codes."""
+    slug, iid, bad = p.name, re.search(r"[A-Z]+-\d+", f.name).group(), []
+    ov = (p / "overview.md").read_text(encoding="utf-8")
     rows = criteria(t)
     need = 3 if yes_no(t, "Output comes from a model") == "yes" else 2
     for r in rows:
@@ -1042,6 +1050,19 @@ def build_gaps(p, f, t, tree=None):
             bad.append(f"{r[0]}: proof file '{r[3]}' is not the one prove made on {r[5] or 'this commit'} with the acceptance test command as it is set now: run prove again")
         elif len(passes) < need or set(passes) != {"0"}:
             bad.append(f"{r[0]}: proved with exit codes {' '.join(passes)}; it needs {need} passes in a row on one commit: run prove again")
+    return bad
+
+
+def build_gaps(p, f, t, tree=None):
+    slug, iid = p.name, re.search(r"[A-Z]+-\d+", f.name).group()
+    pts, undo, bv = number(raw(t, "Points")), yes_no(t, "Can be undone"), vendor(raw(t, "Builder"))
+    bad, ov = design_gaps(p, t), (p / "overview.md").read_text(encoding="utf-8")
+    if not bv:
+        bad.append("Builder: Claude or Codex, then model and effort (process/agents.md)")
+    if pts > SMALL and not raw(t, "Rough version shown"):
+        bad.append("Rough version shown to the owner: what was shown, where and when")
+    bad += proof_gaps(p, f, t)
+    rows = criteria(t)
     commits = {r[5] for r in rows}
     commit = commits.pop() if len(commits) == 1 else ""
     if rows and not commit:
@@ -1118,13 +1139,13 @@ def build_gaps(p, f, t, tree=None):
     bad += round_log(f, iid, t)
     ids = [r[0] for r in rows]
     bad += [f"{i}: two hits share this ID; the attacker gives each hit its own" for i in sorted({i for i in ids if ids.count(i) > 1})]
-    for i, (at, _) in sorted(serious_log(f, iid, rows).items()):
+    fixed = fixed_on(wt, "HEAD") if head else None
+    for i, (at, _) in sorted(serious_log(f, iid, rows, fixed).items()):
         r = next((r for r in rows if r[0] == i), None)
         if not r or not serious(r):
             bad.append(f"{i} was serious: only the attacker sets it, and the Maker can't lower or remove it")
         elif at and not (r[5] == at or same(r[5], at)):
             bad.append(f"{i} was found on {at}: Found on stays as the attacker wrote it")
-    fixed = fixed_on(wt, "HEAD") if head else None
     rnd, _, open_ = round_state(p, f, iid, t, fixed)
     for r in rows:
         if first_word(r[4]) in NOT_DONE:
@@ -1160,17 +1181,21 @@ def release_note(p):
 
 
 def shared_pr(p, iid, t, repo=None, base=""):
-    """A pull request holds one item: refuse when another item has this one's PR link or proved commit, or its proved commit sits on this branch."""
+    """A pull request holds one item: refuse when another item has this one's PR link, or a commit it proved or tried, or its branch's tip, sits on this branch."""
     repo = repo if repo and Path(repo).is_dir() else None
     link = lambda s: re.search(r"[\w.-]+/[\w.-]+/[\w.-]+/pull/\d+", raw(s, "Pull request").lower())
     mine, c, also = link(t), proved_commit(t), []
+    holds = lambda tip, x: bool(repo and tip) and git_ok(repo, "merge-base", "--is-ancestor", x, tip)
+    inside = lambda x: holds(c, x) and not holds(base, x)
+    refs = [r.split() for r in git("for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes", cwd=repo).splitlines()] if repo else []
     for kind, i, path, s in items(p):
         if kind != "item" or i == iid or s == "stopped":
             continue
         o = path.read_text(encoding="utf-8")
-        theirs, oc = link(o), proved_commit(o)
-        if (mine and theirs and mine.group() == theirs.group()) or same(oc, c) or (
-                repo and oc and c and git_ok(repo, "merge-base", "--is-ancestor", oc, c) and not (base and git_ok(repo, "merge-base", "--is-ancestor", oc, base))):
+        theirs = link(o)
+        tried = {x for x in [r[5] for r in criteria(o)] + [r[1] for r in item_rows(o, RUNS) if len(r) > 1] + [raw(o, "Commit reviewed")] if COMMIT.fullmatch(x)}
+        tips = {at for at, ref in refs if re.search(rf"/{i}-", ref) and not same(at, c)}
+        if (mine and theirs and mine.group() == theirs.group()) or any(same(x, c) for x in tried) or any(inside(x) for x in tried | tips):
             also.append(i)
     return [f"{iid}: its pull request also carries {', '.join(also)}; one pull request holds one item, so split it"] if also else []
 
@@ -1200,7 +1225,7 @@ def deploy_rows(p):
 
 def deploy_keys(head):
     """Header cells without their hint in brackets: 'Items (ID and commit)' is read as Items."""
-    return [re.sub(r"\s*\(.*?\)$", "", c.strip()) for c in head.strip().strip("|").split("|")]
+    return [re.sub(r"\s*\(.*?\)$", "", c.strip()) for c in cells(head)]
 
 
 def set_deploy(p, did, cells):
@@ -1340,7 +1365,7 @@ def ship_gaps(p, f, iid, t):
             bad.append(f"{d['Deploy']}: go by {d.get('Go by') or 'nobody'}, who is not the product owner ({owner_of(p)}); only the owner's go counts")
         if yes_no(t, "Can be undone") != "yes" and iid not in d["named"]:
             bad.append(f"{d['Deploy']}: {iid} can't be undone and is not named in this go")
-    open_ = round_state(p, f, iid, t, fixed_logged(f, iid))[2]
+    open_ = round_state(p, f, iid, t)[2]
     if open_:
         bad.append(f"a serious hit is open ({', '.join(open_)}): roll the deploy back and fix it, or the owner accepts it in its own row")
     waiting = ", ".join(d["Deploy"] for d in mine if not d["Result"])
@@ -1430,8 +1455,6 @@ def advance_item(p, iid, f, tree=None):
             print(f"  - {b}")
         sys.exit(1)
     nxt = ITEM_STAGES[ITEM_STAGES.index(cur) + 1]
-    if nxt == "ship":
-        serious_log(f, iid, hits(t), shipped=True)
     set_stage(f, nxt)
     print(f"{iid}: {cur} -> {nxt}")
     if nxt == "ship":
@@ -1651,7 +1674,7 @@ def prove(slug, item_id, tree=None):
     if has_table(t, CHANGED):
         t = put_rows(t, CHANGED, [old[c][:3] + [blobs[c]] if c in old and old[c][3] == blobs[c] else [c, "", "", blobs[c]] for c in changed])
     f.write_text(t, encoding="utf-8")
-    serious_log(f, item_id, hits(t))
+    serious_log(f, item_id, hits(t), fixed_on(wt, "HEAD"))
     round_log(f, item_id, t)
     print(f"Secret scan: {scan}. Changed existing tests: {', '.join(changed) or 'none'}.")
     print(f"Commit {sha}. Proof in {proof.relative_to(ROOT).as_posix()}/. Next: the attack on this commit, then advance.")
@@ -1663,7 +1686,7 @@ def go_gaps(p, iid, f, t):
     """Why a go can't cover an item that waits for one."""
     bad = [] if same(safe_at(t), proved_commit(t)) else ["no safety check from DevOps on its commit (Safety check: safe at the proved commit, "
                                                          "with rollback, backup, order and timing; who, when)"]
-    open_ = round_state(p, f, iid, t, fixed_logged(f, iid))[2]
+    open_ = round_state(p, f, iid, t)[2]
     return bad + ([f"a serious hit is open ({', '.join(open_)})"] if open_ else []) + shared_pr(p, iid, t)
 
 
@@ -1780,6 +1803,8 @@ def can_deploy(slug, did=None, repo=None, live=None):
     main = default_ref(repo, base_name)
     if not main or not git_ok(repo, "merge-base", "--is-ancestor", head, main):
         bad.append(f"{head} is not on {base_name}: deploy only a commit merged to {base_name}")
+    elif git("rev-parse", head, cwd=repo) not in git("rev-list", "--first-parent", main, cwd=repo).split():
+        bad.append(f"{head} is not a commit {base_name} itself went through, only one from a merged branch: deploy the item's merge commit")
     owner = owner_of(p).strip()
     if not owner or d.get("Go by", "").strip().lower() != owner.lower():
         bad.append(f"{did}: go by {d.get('Go by') or 'nobody'}, who is not the product owner ({owner}); only the owner's go counts")
@@ -1789,6 +1814,10 @@ def can_deploy(slug, did=None, repo=None, live=None):
         bad.append(f"{iid}: an owner question is open")
     if not same(proved_commit(t), sha):
         bad.append(f"{iid}: {did} covered it at {sha}, but its proved commit is now {proved_commit(t) or 'none'}: it needs a new go")
+    bad += wide(t)
+    stale = proof_gaps(p, f, t)
+    if stale:
+        bad += stale + [f"{iid}: its acceptance proof doesn't hold as things are set now: prove runs only at build, so send it back there, or roll it back once it is deployed"]
     if not same(safe_at(t), sha):
         bad.append(f"{iid}: DevOps has not said safe at {sha} (Safety check)")
     before = partner(rows, d)
