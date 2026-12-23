@@ -1957,9 +1957,9 @@ def lessons_missing(p):
 
 
 def repo_url(p):
-    """The overview's Repo URL as https://host/owner/repo, lower case, or ''."""
+    """The first URL on the overview's Repo URL line as https://host/owner/repo, lower case, or ''."""
     v = raw((p / "overview.md").read_text(encoding="utf-8"), "Repo URL").strip()
-    m = re.fullmatch(r"(?:https?://|git@)([\w.-]+)[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?/?", v)
+    m = re.match(r"(?:https?://|git@)([\w.-]+)[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?/?(?=[\s,;)]|$)", v)
     return f"https://{m.group(1)}/{m.group(2)}/{m.group(3)}".lower() if m else ""
 
 

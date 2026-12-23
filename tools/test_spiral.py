@@ -2074,6 +2074,7 @@ class ReviewRound3(ItemHelpers, Base):
     def test_ci_counts_only_for_the_products_own_pull_request_at_the_proved_commit(self):
         self.merge_rules()
         f, t, sha = self.ready()
+        setline(self.p / "overview.md", "Repo URL", "https://github.com/Example/customer-portal.git (private, the main repo)")
         run(self.ws, "can-merge", "customer-portal", "CP-001")
         setline(f, "Pull request", "https://github.com/other/unrelated/pull/8")
         self.assertIn("Repo URL", self.no("can-merge", "customer-portal", "CP-001"))
