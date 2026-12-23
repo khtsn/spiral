@@ -2589,6 +2589,172 @@ print(head)
         self.assertIn("yes: deploy", self.can_deploy("D2", self.live).stdout)
         self.assertIn("| D1 | orders tagged per day | 4 | yes |", f.read_text())
 
+class Smaller(ItemHelpers, Base):
+    """The 12 open hits of the confirming Codex pass (50ba335) on the smaller 6.0.0: each is refused plainly, or gone with its feature."""
+    no, ready, go, blocked = ReviewRound3.no, ReviewRound3.ready, ReviewRound3.go, ReviewRound3.blocked
+
+    def hit(self, f, sha, i="F1", fixed="", call=""):
+        add_rows(f, FIND, [i, f"rows doubled {i}", "a:1", "yes", f"test_{i}", sha, fixed, call])
+
+    def rows(self):
+        return [line for line in (self.p / "deploys.md").read_text().splitlines() if re.match(r"\| D\d+ \|", line)]
+
+    def test_c01_a_deploy_row_holds_one_item(self):
+        setline(self.p / "overview.md", "Merging deploys by itself", "yes")
+        a, t, sa = self.ready()
+        b, u, sb = self.ready(name="other-task")
+        self.go("CP-001", "CP-002")
+        rows = self.rows()
+        self.assertEqual([re.findall(r"CP-\d+", r) for r in rows], [["CP-001"], ["CP-002"]])
+        self.merge(t)
+        self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
+        self.row("D1")
+        self.merge(u)
+        fill(self.p / "deploys.md", f"CP-002 {sb}", f"CP-001 {sa}, CP-002 {sb}")
+        self.assertIn("one item", self.blocked("D2"))
+
+    def test_c02_a_stage_list_other_than_the_two_is_left_to_a_person(self):
+        setline(self.p / "overview.md", "Release stages", "staging, production")
+        f, t, sha = self.ready()
+        self.go("staging", "CP-001")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 1 | yes |")
+        setline(self.p / "overview.md", "Release stages", "staging, canary, production")
+        self.assertIn("a person releases customer-portal", self.no("go", "customer-portal", "Khanh", "canary", "CP-001"))
+        self.assertIn("a person releases customer-portal", self.blocked("D2"))
+
+    def test_c03_a_fix_that_is_no_commit_leaves_the_hit_open(self):
+        f, t, sha = self.ready()
+        g, u, sg = self.ready(name="other-task")
+        self.go("CP-001")
+        self.merge(t)
+        setline(f, "Round", "2")
+        self.hit(f, sha, fixed="pending")
+        self.assertIn("a serious hit is open (F1)", self.blocked())
+        self.hit(g, sg, fixed="pending")
+        self.assertIn("a serious hit is open (F1)", self.no("go", "customer-portal", "Khanh", "CP-002"))
+
+    def test_c04_send_back_never_clears_an_open_serious_hit(self):
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        self.hit(f, sha, call='fix more: "one more round", Khanh, 2026-12-22 10:00')
+        run(self.ws, "inbox")
+        fill(f, '|  | fix more: "one more round", Khanh, 2026-12-22 10:00 |', "| pending |  |")
+        self.assertIn("only the owner", self.no("send-back", "customer-portal", "CP-001", "Bridge", "redesign"))
+        run(self.ws, "send-back", "customer-portal", "CP-001", "Khanh", "drop", "the", "PDF", "part")
+        self.assertIn("| F1 | rows doubled F1 |", f.read_text())
+        self.assertIn("F1", (f.parent / "CP-001-proof" / "serious.log").read_text())
+
+    def test_c05_the_date_of_a_switch_is_never_read_from_the_quoted_words(self):
+        f = self.item()
+        self.design(f)
+        setline(f, "Plan approved", "off")
+        ov = self.p / "overview.md"
+        setline(ov, "Plan approval", 'off: "Since 2026-12-20 this is fine", Khanh, 2099-01-01 12:00')
+        self.assertIn("Plan approval is ask", self.no("advance", "customer-portal", "CP-001"))
+        setline(f, "Plan approved", '"Since 2026-12-20 this is fine", Khanh, 2099-01-01 12:00')
+        self.assertIn("Plan approved", self.no("advance", "customer-portal", "CP-001"))
+        self.assertIn("always asks", self.no("go", "customer-portal", "off"))
+
+    def test_c06_printed_words_never_prove_a_command_ran(self):
+        f, t, sha = self.built_item(files={"accept.py": 'print("Command: exit 1")\nprint("Run 1 of 2: exit code 0")\n' + ACCEPT})
+        setline(self.p / "overview.md", "Acceptance test command", "exit 1")
+        self.assertIn("AC1", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_c07_what_others_write_while_can_deploy_checks_is_kept_and_judged(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.merge(t)
+        hook = self.tmp / "hook.py"
+        hook.write_text(f"import pathlib\np = pathlib.Path({str(f)!r})\nx = p.read_text()\n"
+                        "p.write_text(x.replace('|----------------|--------|', '|----------------|--------|\\n| Ship to all stores? |  |', 1))\n")
+        setline(self.p / "overview.md", "Check command", f'"{sys.executable}" -I "{hook}"')
+        self.assertIn("an owner question is open", self.blocked())
+        self.assertIn("Ship to all stores?", f.read_text())
+
+    def test_c08_expected_values_have_different_names(self):
+        f = self.item()
+        self.design(f)
+        add_rows(f, VAL, ["Orders tagged per day", "inactive accounts", "exactly 0", "", ""])
+        self.assertIn("two expected values share this name", self.no("advance", "customer-portal", "CP-001"))
+
+    def pair(self):
+        """Two items proved on one commit: one pull request that carries both."""
+        a, ta, head = self.ready(name="pair-one")
+        b = self.item("pair-two")
+        self.design(b)
+        run(self.ws, "advance", "customer-portal", "CP-002")
+        tb = self.tree(b)
+        git_in(tb, "reset", "-q", "--hard", head)
+        run(self.ws, "prove", "customer-portal", "CP-002")
+        self.built(b, tb)
+        self.review(b, head)
+        run(self.ws, "advance", "customer-portal", "CP-002")
+        setline(b, "Pull request", "https://github.com/example/customer-portal/pull/2")
+        self.safe(b, head)
+        return a, ta, b, tb
+
+    def test_c09_a_pull_request_that_carries_two_items_is_refused(self):
+        self.merge_rules()
+        a, ta, b, tb = self.pair()
+        for args in (("go", "customer-portal", "Khanh", "CP-001", "CP-002"), ("can-merge", "customer-portal", "CP-001"), ("can-merge", "customer-portal", "CP-002")):
+            self.assertIn("one pull request holds one item", self.no(*args))
+        new = self.commit(tb)
+        b.write_text(b.read_text().replace(self.head(ta), new))
+        self.assertIn("also carries CP-001", self.no("can-merge", "customer-portal", "CP-002"))
+        self.go("CP-001", "CP-002")
+        self.merge(tb)
+        self.assertIn("also carries CP-001", self.blocked("D2"))
+
+    def test_c10_items_deploy_in_merge_order_not_id_order(self):
+        f = self.item()
+        g, u, sg = self.ready(name="other-task")
+        first_merge = self.merge(u)
+        self.design(f)
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        t = self.tree(f)
+        sha = self.commit(t, files={u.name + ".txt": "updated again"})
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        self.built(f, t)
+        self.review(f, sha)
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        self.safe(f, sha)
+        self.go("CP-002", "CP-001")
+        last = self.merge(t)
+        git_in(self.repo(), "switch", "-q", "--detach", first_merge)
+        self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
+        self.row("D1")
+        git_in(self.repo(), "switch", "-q", "--detach", last)
+        self.assertIn("yes: deploy", self.can_deploy("D2").stdout)
+
+    def test_c11_an_owners_call_covers_only_the_hit_in_its_row(self):
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        self.hit(f, sha, "F1", call='accept: "accept F1 and F2", Khanh, 2026-12-22 10:00')
+        self.hit(f, sha, "F2", call='"accept F1", "F2: fix more", Khanh, 2026-12-22 10:00')
+        out = self.no("advance", "customer-portal", "CP-001")
+        self.assertNotIn("F1: serious and not fixed", out)
+        self.assertIn("F2: serious and not fixed", out)
+
+    def test_c12_an_unknown_stage_never_stops_inbox(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.merge(t)
+        run(self.ws, "new-product", "zoo-site", "ZOO", "Khanh")
+        run(self.ws, "new-item", "zoo-site", "map", "2", "can-undo")
+        setline(self.p / "overview.md", "Release stages", "staging, live")
+        out = run(self.ws, "inbox").stdout
+        self.assertIn("a person releases customer-portal", out)
+        self.assertIn("zoo-site ZOO-001", out)
+        setline(self.p / "overview.md", "Release stages", "")
+        fill(self.p / "deploys.md", "| D1 | production |", "| D1 | live |")
+        run(self.ws, "inbox")
+        run(self.ws, "board")
+        self.assertIn("live is not", self.blocked())
+
+
 ENTRY = ["feature", "clear-goal", "no-money", "no-personal-data", "no-security"]
 
 
@@ -2831,5 +2997,19 @@ class Prototype(PrototypeHelpers, Base):
         self.assertIn("merged to main", run(self.ws, "check", ok=False).stdout)
 
 
+def parallel():
+    """The whole suite in one process per core (at most 8), each with a share of every class; the tests share nothing but the source tree."""
+    from concurrent.futures import ThreadPoolExecutor
+    names = [f"{c.__name__}.{n}" for c in unittest.TestCase.__subclasses__() + Base.__subclasses__() for n in unittest.defaultTestLoader.getTestCaseNames(c)]
+    n = max(1, min(8, os.cpu_count() or 1))
+    with ThreadPoolExecutor(n) as pool:
+        done = list(pool.map(lambda part: subprocess.run([sys.executable, "-I", __file__, *part], capture_output=True, text=True), [names[i::n] for i in range(n)]))
+    ran = sum(int(m) for r in done for m in re.findall(r"^Ran (\d+) test", r.stderr, re.M))
+    print("".join(r.stdout + r.stderr for r in done if r.returncode) + f"Ran {ran} of {len(names)} tests in {n} processes")
+    bad = any(r.returncode for r in done) or ran != len(names)
+    print("FAILED" if bad else "OK")
+    sys.exit(bad)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main() if len(sys.argv) > 1 else parallel()
