@@ -3,7 +3,7 @@
 For a problem in production: an outage, wrong data, a security issue, or a bug that harms users now. It skips design because time matters, but not proof or a person's decisions.
 
 ## 1. Stop the harm (minutes)
-- A person declares the incident and names who leads it. Create the file: `python3 -I tools/spiral.py new-incident <slug> <short-name>`. It writes when it was declared; from then on release approval is back on for the product and deploys still waiting are cancelled, until the owner turns it off again (`process/1-item.md`, Approval switches).
+- A person declares the incident and names who leads it. Create the file: `python3 -I tools/spiral.py new-incident <slug> <short-name>`. It writes when it was declared; deploys still waiting in the product are cancelled, and their items need a new go (`process/1-item.md`, Ship).
 - First move: switch the flag off, roll back the last deploy, or turn off the feature. Agents may prepare the command and pull logs; a person runs anything that touches production.
 - Tell affected users or teams if the product's overview says so. A person sends it.
 - Write the timeline as you go: time, what was seen, what was done.

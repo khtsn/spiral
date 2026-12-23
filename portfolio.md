@@ -16,7 +16,6 @@ Built from the product files by `tools/spiral.py board`. Do not edit between the
 - Highest risk across all products (this decides where people's review time goes first):
 - Products blocked on a gate or a decision:
 - Capacity: people's review hours available vs needed this week:
-- Agent effort this week, in effort units by product, vs budget:
 - Open incidents and write-ups due:
 - Shared risks (affect more than one product, tracked in shared/risk-register.md):
 - Decisions (also logged in shared/decision-log.md):

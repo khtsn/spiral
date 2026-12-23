@@ -27,7 +27,6 @@ Suspect the way you observed it before the system: wrong environment, wrong bran
 ## Where it applies
 | Step | Proof required |
 |------|----------------|
-| Build, each slice | Its grade, pass or fail, with the run output |
 | Build, each criterion | One proof file from `prove` on the current commit (`process/1-item.md`, Build) |
 | Review | The reviewer runs it and compares it with the reference (`process/1-item.md`, Build); test screenshots don't count |
 | Ship | The real values seen after deploy, against the expected ones |

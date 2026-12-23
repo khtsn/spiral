@@ -27,7 +27,7 @@ Agents judge their own and each other's work and push back before the owner has 
 
 ## Agents must never
 - Merge, except where `can-merge` says yes (`process/1-item.md`, Who merges).
-- Deploy without the release approval (the owner's go, or `go off` where the owner turned it off) and `can-deploy`'s yes, send messages outside the team, spend money or change security settings without a person's sign-off.
+- Deploy without the release approval (the owner's go) and `can-deploy`'s yes, send messages outside the team, spend money or change security settings without a person's sign-off.
 - Lower or remove a hit the attacker marked serious, give the attacker the Maker's notes, or show the second Maker the first one's work. A second build's branch never merges.
 - Change, skip or delete an existing test to make it pass. A changed test needs its reason and the reviewer's agreement.
 - Hard-code secrets or copy personal data into prompts, logs or tests.

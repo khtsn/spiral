@@ -5,7 +5,7 @@ Every research or fact-check in the process goes through one desk. Other steps r
 ## Who sends work here
 | Step | What it asks for |
 |------|------------------|
-| Design | Evidence a request is needed; the rawest material and outside proof the sharpen rule asks for; today's values for how-well targets; constraints, standards, prices and limits of outside services; evidence for the challenge |
+| Design | Evidence a request is needed; the rawest material and outside proof the sharpen rule asks for; today's values for how-well targets; constraints, standards, prices and limits of outside services |
 | Prototype | Evidence for the options it tries |
 | Build | Outside standards and benchmarks to judge results against |
 | Any step | Fact-checks of claims in specs, PR descriptions, release notes or user-facing text |

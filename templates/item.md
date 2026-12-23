@@ -15,7 +15,6 @@
 - Schema changes (yes or no):
 - Output comes from a model (yes or no):
 - Bug fix test (for a bug fix, the command that runs its new test, which must fail on the commit before the fix; none otherwise):
-- Designed by (agent, model):
 - Builder (agent, model, effort):
 - Second build (when two builds are needed, the second Maker's agent, model, branch and commit; never merged):
 - Pull request (link):
@@ -32,16 +31,13 @@ Stages, checks and who does what: `process/1-item.md` and `process/agents.md`. S
 | Owner question | Answer |
 |----------------|--------|
 
-| Challenge round | Challenger (agent, model) | What it found | What changed |
-|-----------------|---------------------------|---------------|--------------|
-
 | ID | Criterion (Given / When / Then) | Proof kind | Proof file | Result | Commit |
 |----|---------------------------------|------------|------------|--------|--------|
 
-| Value | Where it is read | Expected | Seen after deploy | As expected (yes / no) |
-|-------|------------------|----------|-------------------|------------------------|
+| Value | Where it is read (each value has its own name) | Expected | Seen after deploy | As expected (yes / no) |
+|-------|-------------------------------------------|----------|-------------------|------------------------|
 
-| Deploy | Value | Seen there | As expected there (can-deploy copies them here when the next stage passes) |
+| Deploy | Value | Seen there | As expected there (can-deploy copies staging's here when production passes) |
 |--------|-------|------------|-------------------------------------------------------------------------|
 
 ## Build
@@ -50,9 +46,6 @@ Stages, checks and who does what: `process/1-item.md` and `process/agents.md`. S
 - Old version wrote and no new data was lost (date, result; when the schema changes):
 - Evals (eval set version and result; when the output comes from a model):
 - Secret scan (written by prove):
-
-| Slice | What it does | Grade (pass / fail) | Output |
-|-------|--------------|---------------------|--------|
 
 | Date | Commit | Criterion | Result |
 |------|--------|-----------|--------|
@@ -64,8 +57,7 @@ Stages, checks and who does what: `process/1-item.md` and `process/agents.md`. S
 |------------|---------|-------------------|-------------------------------------------------------------------------------|
 
 ## Attack (the review)
-- Round (1 or 2; after round 2 a serious hit still open goes to the owner):
-- Owner's call after round 2 (fix more, cut the scope, accept naming each hit, or stop; the owner's words in quotes, who and when):
+- Round (1 or 2; after round 2 the owner decides on each serious hit still open, in its row):
 - Commit reviewed:
 - Given to the reviewer (request, plan, criteria, reference and commit; never the Maker's notes):
 - Cases listed before the diff (where the attacker's own cases are, written before it opened the diff or the Maker's tests):
@@ -75,14 +67,8 @@ Stages, checks and who does what: `process/1-item.md` and `process/agents.md`. S
 | Reviewer (agent, model) | Can be undone, as they see it |
 |-------------------------|-------------------------------|
 
-| ID | Hit | File and line | Serious (yes / no) | Failing test | Found on (commit) | Fixed in (commit) |
-|----|-----|---------------|--------------------|--------------|-------------------|-------------------|
+| ID | Hit | File and line | Serious (yes / no) | Failing test | Found on (commit) | Fixed in (a later commit on this branch, or empty) | Owner's call (accept or fix more: their words in quotes, who, when) |
+|----|-----|---------------|--------------------|--------------|-------------------|--------------------------------------------------|----------------------------------------------------------------------|
 
 ## Ship
 - Safety check (DevOps writes safe or not safe at the proved commit, then rollback, backup, order and timing, then a semicolon, who and when):
-
-## Effort log (process/agents.md)
-| Run | Role | Agent | Model | Effort | Units |
-|-----|------|-------|-------|--------|-------|
-
-- Over budget? (owner's yes if so):
