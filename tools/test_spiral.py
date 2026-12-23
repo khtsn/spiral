@@ -841,6 +841,7 @@ class Item(ItemHelpers, Base):
         new = self.commit(t)
         run(self.ws, "prove", "customer-portal", "CP-001")
         setline(f, "Commit reviewed", new)
+        setline(f, "Round", "2")
         fill(f, f"| yes | tests/test_tags.py::test_null | {old} | {old} |", f"| yes | tests/test_tags.py::test_null | {old} | {new} |")
         fill(f, "| label | tags.ts:20 | no |  |", "| label | tags.ts:20 | no | unslop lint on tags.ts |")
         fill(f, "| race | tags.ts:12 |  |", "| race | tags.ts:12 | no |")
@@ -866,11 +867,11 @@ class Item(ItemHelpers, Base):
         self.assertIn("F2: serious and not fixed", r)
         self.assertNotIn("F1: serious", r)
         setline(f, "Owner's call after round 2", 'fix more: "one more round", Khanh, 2026-12-22 16:00')
-        setline(f, "Round", "3")
         self.refused("F1: serious and not fixed")
         fix = self.commit(t)
         run(self.ws, "prove", "customer-portal", "CP-001")
         setline(f, "Commit reviewed", fix)
+        setline(f, "Round", "3")
         f.write_text(re.sub(rf"\| {sha} \|  \|$", f"| {sha} | {fix} |", f.read_text(), flags=re.M))
         self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
         g, tg, sg = self.built_item("export-csv")
@@ -920,6 +921,7 @@ class Item(ItemHelpers, Base):
                      .replace("| intended |  |", "| intended | owner answer: say 'No orders yet' |").replace("| fixed | pending |", f"| fixed | {fix} |"))
         run(self.ws, "prove", "customer-portal", "CP-001")
         setline(f, "Commit reviewed", fix)
+        setline(f, "Round", "2")
         run(self.ws, "advance", "customer-portal", "CP-001")
         g, tg, sg = self.built_item("new-report", unclear="yes")
         setline(g, "Compared", "nothing to compare: there is no old version of this report, it is new")
@@ -985,6 +987,7 @@ class Item(ItemHelpers, Base):
         sha = self.commit(t)
         run(self.ws, "prove", "customer-portal", "CP-001")
         setline(f, "Commit reviewed", sha)
+        setline(f, "Round", "2")
         self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
 
     def test_prove_keeps_what_others_wrote_while_it_ran(self):
@@ -1001,7 +1004,7 @@ class Item(ItemHelpers, Base):
         self.assertIn("| 1 | bridge | Codex | gpt-6.3-astra | high | 3 |", text)
         self.assertRegex(text, r"\| AC2 \| Given tags[^\n]*\| pass \|")
 
-    def test_small_item_needs_the_design_checks_and_the_plan_approval_at_build_but_no_sharpened_request_or_rough_version(self):
+    def test_small_item_needs_the_design_checks_the_plan_and_its_approval_at_build_but_no_rough_version(self):
         f = self.item("fix-total", points=2, undo=True)
         t = self.tree(f)
         sha = self.commit(t)
@@ -1009,11 +1012,13 @@ class Item(ItemHelpers, Base):
         self.assertIn("acceptance criteria", r)
         self.assertIn("Plan approved", r)
         self.design(f, points=2)
-        setline(f, "Sharpened request", "")
         run(self.ws, "prove", "customer-portal", "CP-001")
         self.built(f, t)
         setline(f, "Rough version shown to the owner", "")
         self.review(f, sha)
+        setline(f, "Sharpened request", "")
+        self.refused("Sharpened request and plan")
+        setline(f, "Sharpened request", "Fix the order total for orders with a discount.")
         self.assertIn("build -> ship", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
 
     def test_small_item_that_turns_out_it_cannot_be_undone_needs_the_challenge_two_builds_and_the_panel_and_can_go_back_to_design(self):
@@ -1077,10 +1082,10 @@ class SendBack(ItemHelpers, Base):
         f = self.item()
         t = self.ready_to_ship(f, safe=False)
         sha = self.head(t)
-        self.assertIn("No item waits for a go", run(self.ws, "go", "customer-portal", "Khanh", ok=False).stdout)
+        self.assertIn("CP-001 not covered: no safety check", run(self.ws, "go", "customer-portal", "Khanh", "CP-001", ok=False).stdout)
         self.assertNotIn("say go", run(self.ws, "inbox").stdout)
         self.safe(f, "0123456789ab")
-        self.assertIn("No item waits for a go", run(self.ws, "go", "customer-portal", "Khanh", ok=False).stdout)
+        self.assertIn("CP-001 not covered: no safety check", run(self.ws, "go", "customer-portal", "Khanh", "CP-001", ok=False).stdout)
         self.safe(f, sha, verdict="not safe")
         out = run(self.ws, "advance", "customer-portal", "CP-001").stdout
         self.assertIn("ship -> build", out)
@@ -1354,6 +1359,7 @@ class Switches(ItemHelpers, Base):
         f = self.item()
         self.ready_to_ship(f)
         add_rows(f, FIND, ["F1", "doubles rows", "export.ts:8", "yes", "tests/test_export.py::test_two", "abc1234", ""])
+        setline(f, "Round", "2")
         setline(f, "Owner's call after round 2", 'accept F1: "ship it", Khanh, 2026-12-22 16:00')
         self.assertIn("CP-001 not covered: a serious hit was accepted", run(self.ws, "go", "customer-portal", "off", "staging", ok=False).stdout)
         self.assertIn("say go to deploy (staging) CP-001", run(self.ws, "inbox").stdout)
@@ -1738,6 +1744,7 @@ class ReviewRound2(ItemHelpers, Base):
         f.write_text(f.read_text().replace("| deadbee |", f"| {fix} |"))
         run(self.ws, "prove", "customer-portal", "CP-001")
         setline(f, "Commit reviewed", fix)
+        setline(f, "Round", "2")
         run(self.ws, "advance", "customer-portal", "CP-001")
 
     def test_the_owners_call_stop_or_pending_holds_build(self):
@@ -1843,7 +1850,7 @@ class ReviewRound2(ItemHelpers, Base):
         setline(self.p / "overview.md", "Release stages", "team, everyone")
         f = self.item()
         t = self.ready_to_ship(f)
-        run(self.ws, "go", "customer-portal", "Khanh", "team")
+        run(self.ws, "go", "customer-portal", "Khanh", "team", "CP-001")
         d = self.p / "deploys.md"
         d.write_text(re.sub(r"^(\| D1 \|(?:[^|]*\|){5}).*$", r"\1  |  |  | ok |", d.read_text(), flags=re.M))
         self.assertIn("not before team", run(self.ws, "go", "customer-portal", "Khanh", "everyone", ok=False).stdout)
@@ -2112,7 +2119,8 @@ class ReviewRound3(ItemHelpers, Base):
         f.write_text(f.read_text().replace(f"| {sha} |", f"| {new} |"))
         self.merge(t)
         self.assertIn("proved commit", self.blocked())
-        self.assertIn("say go", run(self.ws, "inbox").stdout)
+        self.safe(f, new)
+        self.assertIn("say go to deploy CP-001", run(self.ws, "inbox").stdout)
 
     def test_can_deploy_checks_the_go_again(self):
         f, t, sha = self.ready()
@@ -2122,6 +2130,9 @@ class ReviewRound3(ItemHelpers, Base):
         add_rows(f, Q, ["Should this ship?", ""])
         self.assertIn("owner question", self.blocked())
         f.write_text(f.read_text().replace("| Should this ship? |  |\n", ""))
+        add_rows(f, FIND, ["F1", "lost", "a:1", "yes", "test_a", sha, ""])
+        self.assertIn("a serious hit is open", self.blocked())
+        f.write_text(f.read_text().replace(f"| F1 | lost | a:1 | yes | test_a | {sha} |  |\n", ""))
         setline(f, "Can be undone", "no")
         self.assertIn("can't be undone", self.blocked())
         setline(f, "Can be undone", "yes")

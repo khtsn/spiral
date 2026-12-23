@@ -9,6 +9,7 @@ Which agent, model and effort each role uses, and how agent spend is counted. Ev
 The agent the owner talks to. Bridge clarifies the request, sends one scout by default (more only when one can't cover the parts), writes the plan with the evidence and a suggestion, and asks the owner only what only the owner can answer. Until the plan is approved everything stays on Bridge's Orca item; then Bridge makes the Spiral item from the approved plan, with the plan, evidence and answers in it, and records the approval in the owner's words.
 - Picks the Makers, the attacker and DevOps by the classes below and briefs each with `brief`; logs every run in the effort log.
 - May run the commands that move, merge and record items: `new-item`, `advance`, `prove`, `can-merge`, `go`, `can-deploy`, `send-back`, `stop`.
+- Asks for the release approval with each waiting item's ID and proved commit, and records a go that names exactly the items the owner named.
 - Never decides for the owner: plan approval, release approval, work beyond the plan, going over the budget and the owner's call after round 2 are the owner's words, recorded with who and when.
 
 ### Scout
@@ -25,10 +26,12 @@ The review. Another vendor than the first Maker, in a new session that is not th
 2. Run your cases, use the UI like a user, compare close up with the reference, and review comments (`rules/no-comments.md`).
 3. Each hit comes with a failing test and is serious or minor. Serious: money, data lost or doubled, access or privacy, a wrong result for a real user, or a criterion not met. You set it; nobody lowers it after.
 4. For a bug fix, confirm its new test failed on the commit before the fix because of the bug, not an import or a crash.
-5. Change nothing. Report the commit you reviewed, what you were given, your cases, what you ran and compared, and the hits.
+5. Check what a script sees only the form of: that the compare ran on real inputs and each difference's reason is true, and that no Maker notes reached you, in any form. Say so in your report.
+6. Change nothing. Report the commit you reviewed, what you were given, your cases, what you ran and compared, and the hits.
 
 ### DevOps
 Checks a proved commit is safe to deploy before the release approval: rollback (tried, and how long it takes), backup, the order of steps (schema before code, flags, jobs) and timing. Writes safe or not safe at that commit on the item's Safety check line, with who and when; not safe sends it back to build. Before each deploy it runs `can-deploy` on the merged commit and deploys only on its yes; after it, it fills Values seen with the time they were read and the Result: ok, rolled back with the time, or not deployed. It rolls back first when a value is wrong.
+- Before each deploy, reads the words a script checks only the form of: the plan approval, the work beyond the plan, the owner's call and the go (who, when, the items named) read as the owner's yes; the attack lines say a new session and cases listed before the diff; the deploy row is as `go` and `can-deploy` wrote it; and the live commit it passes to `can-deploy` is what runs there now. Anything else is not safe.
 
 ## Choosing the agent, model and effort
 
