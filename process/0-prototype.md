@@ -2,7 +2,7 @@
 
 The first stage for a new feature request that passes the entry check. An agent builds a working prototype at once, with no points or sign-offs. A person tries it. Only on keep does it become an item (`process/1-item.md`), which goes through design, build and ship like any other. Nothing in those stages is loosened.
 
-Building it follows build's study first, thin first slice and show the rough version (`process/1-item.md`, Design and Build).
+Building it follows build's study first and rough version early (`process/1-item.md`, Design and Build).
 
 ## Entry check
 Prototype first is the default for a new feature request when every line is true. If any line is not, the request starts as an item.
