@@ -98,7 +98,6 @@ class TimeZone(unittest.TestCase):
         self.assertEqual(s.TODAY, datetime.datetime.now(utc7).date().isoformat())
 
 
-# A fake gh for can-merge's CI check: `pr checks <url>` passes only when <tmp>/ci.txt says pass.
 GH = """import pathlib, subprocess, sys
 here = pathlib.Path(__file__).parent
 if sys.argv[1:3] == ["pr", "view"]:
@@ -421,13 +420,11 @@ if "dirty" in spec:
 sys.exit(1 if fail else 0)
 """
 
-# The product's check command: all tests, lint, types and build. Two items that each pass alone can fail together (two clash files).
 CHECK = """import pathlib, sys
 print("all tests, lint, types and build")
 sys.exit(1 if pathlib.Path("checkfail.txt").exists() or len(list(pathlib.Path(".").glob("*clash*.txt"))) > 1 else 0)
 """
 
-# A bug fix's new test: it passes only once the fix (fixed.txt) is in.
 BUG = """import pathlib, sys
 sys.exit(0 if pathlib.Path("fixed.txt").exists() else 1)
 """
@@ -547,7 +544,8 @@ class ItemHelpers:
         return s
 
     def safe(self, f, sha, verdict="safe"):
-        setline(f, "Safety check", f"{verdict} at {sha}: revert restores it, backup at 10:00, no migration, after 22:00; DevOps, 2026-12-22 11:00")
+        setline(f, "Safety check", f"{verdict} at {sha}: rollback by revert in 2 minutes, backup at 10:00, order: code only, no migration, timing: after 22:00; "
+                                   "DevOps, 2026-12-22 11:00")
 
     def ready_to_ship(self, f, points=5, undo="yes", safe=True):
         self.design(f, points=points, undo=undo, challenge=2 if points >= 8 or undo == "no" else 0)
@@ -2254,6 +2252,336 @@ class ReviewRound3(ItemHelpers, Base):
         self.row("D1", values=f"4 read {later(-1)}")
         run(self.ws, "advance", "customer-portal", "CP-001")
 
+
+class ReviewRound4(ItemHelpers, Base):
+    """The Codex review of the round 1 fixes (a71660b), the last round."""
+    no, ready, go, blocked = ReviewRound3.no, ReviewRound3.ready, ReviewRound3.go, ReviewRound3.blocked
+
+    def open_hits(self, *ids):
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        add_rows(f, FIND, *[[h, f"lost row {n}", "a:1", "yes", f"test_{n}", sha, ""] for n, h in enumerate(ids)])
+        run(self.ws, "inbox")
+        return f, t, sha
+
+    def staged(self, stages="staging, production"):
+        setline(self.p / "overview.md", "Release stages", stages)
+        f, t, sha = self.ready()
+        self.go("staging", "CP-001")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        return f
+
+    def test_a_switch_says_only_off_the_owners_words_who_and_when(self):
+        self.ready()
+        self.release_off()
+        setline(self.p / "overview.md", "Release approval", OFF.replace("off:", "off / on:"))
+        self.assertIn("Release approval is ask", self.no("go", "customer-portal", "off", "staging"))
+
+    def test_an_approval_dated_in_the_future_does_not_count(self):
+        self.ready()
+        self.release_off()
+        setline(self.p / "overview.md", "Release approval", 'off: "no need to ask me", Khanh, 2099-01-01 12:00')
+        self.assertIn("Release approval is ask", self.no("go", "customer-portal", "off", "staging"))
+
+    def test_the_second_build_is_a_branch_with_work_on_it(self):
+        f, t, sha = self.built_item(unclear="yes")
+        s = t.parent / (t.name + "-second")
+        git_in(s, "switch", "-q", "--detach", "main")
+        git_in(s, "commit", "-q", "--allow-empty", "-m", "no work")
+        git_in(s, "tag", "feat/tag-only")
+        setline(f, "Second build", f"Codex, feat/tag-only, {self.head(s)}")
+        self.assertIn("Second build", self.no("advance", "customer-portal", "CP-001"))
+        git_in(s, "switch", "-q", "-c", "feat/empty")
+        setline(f, "Second build", f"Codex, feat/empty, {self.head(s)}")
+        self.assertIn("Second build", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_two_hits_never_share_an_id(self):
+        f, t, sha = self.open_hits("F1", "F1")
+        setline(f, "Owner's call", '"accept F1", Khanh, 2026-12-22 10:00')
+        self.assertIn("F1: two hits", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_the_found_on_commit_of_a_serious_hit_stays_as_the_attacker_wrote_it(self):
+        f, t, sha = self.open_hits("F1")
+        fill(f, f"| test_0 | {sha} |  |", f"| test_0 | {self.live} | {sha} |")
+        self.assertIn(f"F1 was found on {sha}", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_an_accept_ends_where_another_call_starts(self):
+        f, t, sha = self.open_hits("F1", "F2")
+        setline(f, "Owner's call", '"accept F1, fix more on F2", Khanh, 2026-12-22 10:00')
+        out = self.no("advance", "customer-portal", "CP-001")
+        self.assertIn("F2: serious and not fixed", out)
+        self.assertNotIn("F1: serious and not fixed", out)
+
+    def test_send_back_refuses_a_serious_hit_that_was_lowered(self):
+        f, t, sha = self.open_hits("F1")
+        setline(f, "Owner's call", '"fix more", Khanh, 2026-12-22 10:00')
+        run(self.ws, "inbox")
+        setline(f, "Owner's call", "")
+        fill(f, "| yes | test_0", "| no | test_0")
+        self.assertIn("F1 was serious", self.no("send-back", "customer-portal", "CP-001", "Bridge", "redesign"))
+
+    def test_proof_holds_only_for_the_acceptance_command_that_ran(self):
+        f, t, sha = self.built_item()
+        setline(self.p / "overview.md", "Acceptance test command", f'"{sys.executable}" -c "exit(1)"')
+        self.assertIn("AC1", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_the_safety_check_names_rollback_backup_order_timing_and_who(self):
+        f, t, sha = self.ready()
+        setline(f, "Safety check", f"safe at {sha}: rollback took two minutes, 2026-12-22 11:00")
+        self.assertIn("CP-001 not covered: no safety check", self.no("go", "customer-portal", "Khanh", "CP-001"))
+
+    def test_can_deploy_refuses_a_serious_hit_or_owner_question_opened_after_the_go(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.merge(t)
+        setline(f, "Round", "2")
+        add_rows(f, FIND, ["F1", "data lost", "a:1", "yes", "test_loss", sha, ""])
+        self.assertIn("serious hit", self.blocked())
+        f.write_text(f.read_text().replace(f"| F1 | data lost | a:1 | yes | test_loss | {sha} |  |\n", ""))
+        add_rows(f, Q, ["Ship to all stores?", ""])
+        self.assertIn("owner question", self.blocked())
+
+    def test_the_live_commit_is_the_latest_deploy_at_the_stage(self):
+        z, w, _ = self.ready(name="prior-task")
+        self.go("CP-001")
+        self.shipped(z, w)
+        f, t, sha = self.ready()
+        g, u, b = self.ready(name="other-task")
+        self.go("CP-002")
+        self.go("CP-003")
+        a = self.merge(t)
+        git_in(self.repo(), "revert", "--no-edit", a)
+        self.merge(u)
+        self.can_deploy("D3")
+        self.row("D3")
+        git_in(self.repo(), "switch", "-q", "--detach", a)
+        self.assertIn("outside the approved items", self.no("can-deploy", "customer-portal", "D2", str(self.repo())))
+
+    def test_the_check_may_not_switch_the_commit(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.merge(t)
+        setline(self.p / "overview.md", "Check command", f"git switch -q --detach {self.live}")
+        self.assertIn("switched", self.blocked())
+
+    def test_a_stage_with_no_expected_values_is_not_done(self):
+        f = self.staged()
+        f.write_text(f.read_text().replace("| orders tagged per day | admin report | at least 1 |  |  |\n", ""))
+        self.assertIn("staging", self.blocked("D2"))
+
+    def test_a_failed_recheck_clears_the_deploy_check_even_when_git_fails(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        merged = self.merge(t)
+        self.can_deploy("D1", self.live)
+        bare = self.tmp / "bare"
+        git_in(self.repo(), "init", "-q", "--bare", str(bare))
+        self.no("can-deploy", "customer-portal", "D1", str(bare), self.live)
+        self.assertNotIn(merged, (self.p / "deploys.md").read_text())
+
+    def test_ci_and_the_pr_head_are_read_for_one_revision(self):
+        self.merge_rules()
+        f, t, sha = self.ready()
+        (self.tmp / "gh.py").write_text(f"""import sys, pathlib
+state = pathlib.Path(__file__).with_suffix('.state')
+if not state.exists():
+    state.write_text('{self.live}')
+head = state.read_text()
+if sys.argv[2] == 'checks':
+    state.write_text('{sha}')
+    sys.exit(0 if head == '{self.live}' else 1)
+print(head)
+""")
+        self.assertIn("head of", self.no("can-merge", "customer-portal", "CP-001"))
+
+    def test_the_attacker_brief_hides_paths_in_the_bug_test_command(self):
+        f, t, sha = self.built_item(files={"tests/test_bug.py": BUG, "fixed.txt": "x"})
+        setline(f, "Bug fix test", f'"{sys.executable}" -I tests/test_bug.py "{f}"')
+        run(self.ws, "prove", "customer-portal", "CP-001", ok=False)
+        out = run(self.ws, "brief", "attacker", "customer-portal", "CP-001").stdout
+        for path in (str(f), f.as_posix(), f.name):
+            self.assertNotIn(path, out)
+
+    def test_a_stage_added_between_waits_its_turn(self):
+        f = self.staged()
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 1 | yes |")
+        setline(self.p / "overview.md", "Release stages", "staging, canary, production")
+        self.assertIn("canary", self.blocked("D2"))
+
+    def test_a_difference_with_no_name_is_unexplained(self):
+        f, t, sha = self.built_item()
+        add_rows(f, DIFF, ["", "second build: total doubled", "", ""])
+        self.assertIn("unexplained", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_a_stage_named_twice_is_refused(self):
+        self.ready()
+        setline(self.p / "overview.md", "Release stages", "production, production")
+        self.assertIn("Release stages", self.no("go", "customer-portal", "Khanh", "production", "CP-001"))
+
+    def test_values_seen_hold_what_was_read_as_well_as_the_time(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.shipped(f, t)
+        self.row("D1", values=f"read {later(-1)}")
+        self.assertIn("Values seen", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_two_items_where_the_second_changes_the_firsts_file_deploy_together(self):
+        f, t, sha = self.ready()
+        self.merge(t)
+        g, u, b = self.built_item(name="other-task", files={t.name + ".txt": "updated again"})
+        run(self.ws, "advance", "customer-portal", "CP-002")
+        setline(g, "Pull request", "https://github.com/example/customer-portal/pull/2")
+        self.safe(g, b)
+        self.go("CP-001", "CP-002")
+        self.merged_safe("D1", self.merge(u))
+        self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
+
+    def two_ready(self):
+        """Two items under one go, both merged: the deploy row carries two items."""
+        f, t, sha = self.ready()
+        g, u, b = self.ready(name="other-task")
+        self.go("CP-001", "CP-002")
+        self.merge(t)
+        return f, g, self.merge(u)
+
+    def merged_safe(self, row, sha):
+        """DevOps's safe at the merged commit, in the deploy row's own cell."""
+        d = self.p / "deploys.md"
+        cell = f" safe at {sha}: rollback by revert in 2 minutes, backup at 10:00, order: code only, timing: after 22:00; DevOps, 2026-12-22 11:00 |"
+        d.write_text(re.sub(rf"^(\| {row} \|(?:[^|]*\|){{5}})[^|]*\|", lambda m: m.group(1) + cell, d.read_text(), count=1, flags=re.M))
+
+    def two_stages(self, undo="yes"):
+        setline(self.p / "overview.md", "Release stages", "staging, production")
+        f, t, sha = self.ready(undo=undo)
+        self.go("staging", "CP-001")
+        self.merge(t, how="merge")
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        return f, t
+
+    def test_a_deploy_of_two_items_needs_devops_safe_at_the_merged_commit(self):
+        f, g, merged = self.two_ready()
+        self.assertNotIn(merged, f.read_text() + g.read_text())
+        self.assertIn(f"safe at the merged commit {merged}", self.blocked())
+        self.merged_safe("D1", self.live)
+        self.assertIn(f"safe at the merged commit {merged}", self.blocked())
+        self.merged_safe("D1", merged)
+        self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
+
+    def test_a_new_merged_commit_needs_a_new_safe(self):
+        f, g, merged = self.two_ready()
+        self.merged_safe("D1", merged)
+        self.can_deploy("D1", self.live)
+        git_in(self.repo(), "commit", "-q", "--allow-empty", "-m", "same tree, new commit")
+        self.assertIn(f"safe at the merged commit {self.head(self.repo())}", self.blocked())
+
+    def test_where_merging_deploys_one_item_keeps_its_own_check_and_one_pr_of_two_items_is_safe_at_its_head(self):
+        setline(self.p / "overview.md", "Merging deploys by itself", "yes")
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.merge(t)
+        self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
+        self.row("D1")
+        a, b = self.item("pair-one"), self.item("pair-two")
+        ta = self.ready_to_ship(a)
+        head = self.head(ta)
+        self.design(b)
+        run(self.ws, "advance", "customer-portal", "CP-003")
+        tb = self.tree(b)
+        git_in(tb, "reset", "-q", "--hard", head)
+        run(self.ws, "prove", "customer-portal", "CP-003")
+        self.built(b, tb)
+        self.review(b, head)
+        run(self.ws, "advance", "customer-portal", "CP-003")
+        setline(b, "Pull request", "https://github.com/example/customer-portal/pull/2")
+        self.safe(b, head)
+        self.go("CP-002", "CP-003")
+        self.merge(ta)
+        self.assertIn(f"safe at the merged commit {self.head(self.repo())}", self.no("can-deploy", "customer-portal", "D2", str(self.repo())))
+        self.merged_safe("D2", head)
+        self.assertIn("yes: deploy", self.can_deploy("D2").stdout)
+
+    def test_production_needs_its_own_values_and_staging_keeps_its_own(self):
+        f, t = self.two_stages()
+        self.assertIn("D1 (staging) is not complete", self.blocked("D2"))
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.can_deploy("D2", self.live)
+        text = f.read_text()
+        self.assertIn("| D1 | orders tagged per day | 4 | yes |", text)
+        self.assertIn("| at least 1 |  |  |", text)
+        self.row("D2")
+        setline(f, "Actual points", "5")
+        setline(f, "Lesson", "none")
+        self.assertIn("Seen after deploy", self.no("advance", "customer-portal", "CP-001"))
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 5 | yes |")
+        self.assertIn("ship -> done", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        self.assertIn("| D1 | orders tagged per day | 4 | yes |", f.read_text())
+
+    def test_values_read_before_a_deploys_check_never_count_for_it(self):
+        setline(self.p / "overview.md", "Release stages", "staging, production")
+        f, t, sha = self.ready()
+        self.go("staging", "CP-001")
+        self.merge(t)
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        self.assertIn("D1 (staging) is not complete", self.blocked("D2"))
+
+    def test_can_deploy_runs_again_on_either_row(self):
+        setline(self.p / "overview.md", "Release stages", "staging, production")
+        f, t, sha = self.ready()
+        self.go("staging", "CP-001")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.assertIn("yes: deploy", self.can_deploy("D1", self.live).stdout)
+        self.row("D1")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.can_deploy("D2", self.live)
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 5 | yes |")
+        self.assertIn("yes: deploy", self.can_deploy("D2", self.live).stdout)
+        text = f.read_text()
+        self.assertEqual(text.count("| D1 | orders tagged per day |"), 1)
+        self.assertIn("| D1 | orders tagged per day | 4 | yes |", text)
+        self.assertIn("| at least 1 |  |  |", text)
+
+    def test_a_rollback_never_lets_another_stages_values_stand_in(self):
+        f, t = self.two_stages()
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.can_deploy("D2", self.live)
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 0 | no |")
+        self.row("D2", values=f"0 orders tagged, read {later(-1)}", result=f"rolled back {later(0)}")
+        self.assertIn("ship -> build", run(self.ws, "advance", "customer-portal", "CP-001").stdout)
+        self.assertIn("| D1 | orders tagged per day | 4 | yes |", f.read_text())
+        sha = self.commit(t, files={"tests/test_zero.py": "def test_zero_tagged():\n    pass\n"})
+        run(self.ws, "prove", "customer-portal", "CP-001")
+        self.review(f, sha)
+        setline(f, "Round", "1")
+        setline(f, "Compared", "20 masked real orders again: the zero case now tags")
+        setline(f, "Lesson", "tests/test_zero.py::test_zero_tagged")
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        self.safe(f, sha)
+        self.go("staging", "CP-001")
+        self.merge(t, how="merge")
+        self.can_deploy("D3")
+        self.row("D3")
+        self.assertIn("D3 (staging) is not complete", self.blocked("D4"))
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.assertIn("yes: deploy", self.can_deploy("D4", self.live).stdout)
+
+    def test_an_item_from_before_the_copy_table_ships_as_before(self):
+        setline(self.p / "overview.md", "Release stages", "staging, production")
+        f, t, sha = self.ready()
+        f.write_text(re.sub(r"\n\| Deploy \| Value [^\n]*\n\|-[^\n]*\n", "\n", f.read_text()))
+        self.assertNotIn("| Deploy | Value", f.read_text())
+        self.go("staging", "CP-001")
+        self.merge(t)
+        self.can_deploy("D1", self.live)
+        self.row("D1")
+        fill(f, "| at least 1 |  |  |", "| at least 1 | 4 | yes |")
+        self.assertIn("yes: deploy", self.can_deploy("D2", self.live).stdout)
+        self.assertIn("| D1 | orders tagged per day | 4 | yes |", f.read_text())
 
 ENTRY = ["feature", "clear-goal", "no-money", "no-personal-data", "no-security"]
 
