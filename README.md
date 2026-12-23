@@ -8,9 +8,9 @@ Process version: see `CHANGELOG.md`. Naming and IDs: see `conventions.md`.
 | Stage | What happens | Read |
 |-------|--------------|------|
 | Prototype | A new feature request that passes the entry check: a working prototype at once in a sandbox, a person tries it, keep opens an item | `process/0-prototype.md` |
-| Design | Study the real thing, name a reference, sharpen, criteria, points, expected real values, owner questions only the owner can answer, a challenge at 8+ points or when it can't be undone. Skipped at 3 points or less when it can be undone | `process/1-item.md` |
-| Build | Tests first, graded slices, `prove` on the current commit, a review by another vendor, rollback tried | `process/1-item.md` |
-| Ship | One go per deploy from the owner, real values against expected, roll back if wrong, a lesson | `process/1-item.md` |
+| Design | Bridge clarifies, one scout studies the real thing, a plan with evidence: a reference, criteria, points, expected real values, owner questions only the owner can answer, a challenge at 8+ points or when it can't be undone, then the plan approval. Skipped at 3 points or less when it can be undone | `process/1-item.md` |
+| Build | Tests first, built once or twice, graded slices, `prove` and the check command on the current commit, compare, an attack by another vendor, fixes, a second attack, rollback tried | `process/1-item.md` |
+| Ship | DevOps's safety check, the release approval, `can-deploy` on the merged commit, staging then production, real values against expected, roll back if wrong, a lesson | `process/1-item.md` |
 
 Every request that isn't a prototype is an item, and an item never needs a prototype. Who merges: `process/1-item.md`, Who merges. Agents, models and effort: `process/agents.md`. Production problems: `process/incident.md`. Trying the process on one product first: `process/pilot.md`. Testing the process itself: `process/process-evals.md`. Scheduled cleanup on request: `process/nightly-audit.md`. Many products at once: `process/portfolio.md`. UI products without a design system: `process/design-system-generation.md`. Items from 5.x finish on the 5.2.0 rules in `archive/process-v5/`.
 
@@ -19,7 +19,7 @@ Every request that isn't a prototype is an item, and an item never needs a proto
 - Items are 13 points or less and end in something the owner can try.
 - Criteria and expected real values come before code. Proof comes from real run output on the current commit.
 - Rules a machine can check live in code, not prose.
-- Agents may do reversible work alone, and merge only where `can-merge` says yes. Only the owner says go to a deploy; only a person spends money or changes security.
+- Agents may do reversible work alone, and merge only where `can-merge` says yes. Only the owner approves a plan or says go to a deploy, unless they turned that approval off for a product in their own words; only a person spends money or changes security.
 
 ## Where things live
 ```

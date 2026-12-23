@@ -30,11 +30,11 @@ Fix root causes. Never add conditional guards or flags around a symptom. When a 
 4. **Implement the smallest root-cause fix in scope** and remove every named workaround. Out-of-scope root causes go to the backlog as open items. No symptom guards.
 5. **Constraint comments** (`do not remove`, `do not change wording`, `talk to X before changing`): keep only if about something we can't change. Otherwise offer the cheapest check that enforces it (type, runtime check, test or CI lint). Encoding needs a person's approval (pre-approval for unattended runs). If approved, encode it then delete the comment; if not, delete the comment and log the constraint as open.
 6. **Writing:** the reviewer also checks the PR description and changed docs against the judgment rules in writing.md.
-7. **Report:** comments listed, keeps with reasons, reruns, design sketch, fixes, encodings offered and done, constraints left unenforced, and other open work. Each goes in the item's findings table (`process/1-item.md`, Build).
+7. **Report:** comments listed, keeps with reasons, reruns, design sketch, fixes, encodings offered and done, constraints left unenforced, and other open work. Each goes in the item's hits table, serious or minor (`process/1-item.md`, Build).
 
 ## Who
 | Role | Agent | Model | Effort | May do alone |
 |------|-------|-------|--------|--------------|
-| Comment reviewer | Per process/agents.md (review and design panel), from another vendor than the builder | Per process/agents.md | Per process/agents.md | List comments and flags |
+| Comment reviewer | The attacker, per process/agents.md (review and design panel), from another vendor than the first Maker | Per process/agents.md | Per process/agents.md | List comments and flags |
 | Builder (fixes) | The item's builder | Per process/agents.md | Per item | Remove listed comments, fix accepted flags on a later commit |
 | Person | Owner or reviewer | | | Approve encodings, resolve disputes |
