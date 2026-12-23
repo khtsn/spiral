@@ -49,6 +49,6 @@ Risk registers, decision logs, deploy tables, the bake-off record and lessons le
 ## Template owners
 | Area | Owner | Last reviewed |
 |------|-------|---------------|
-| process/ | | 2026-12-22 |
-| templates/ | | 2026-12-22 |
-| shared/ | | 2026-12-22 |
+| process/ | | 2026-12-23 |
+| templates/ | | 2026-12-23 |
+| shared/ | | 2026-12-23 |

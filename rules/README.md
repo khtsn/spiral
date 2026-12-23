@@ -15,10 +15,10 @@ Short rules that people and agents follow on every product. A product's own fold
 | research.md | Research desk: live search, strong model, cross-vendor fact-check, supervised runs | Design, Build | | 2026-12-22 |
 | how-well.md | Measurable targets for how well a feature must work | Design, Ship | | 2026-12-22 |
 | testing.md | TDD and good test cases at each level | Design, Build | | 2026-12-22 |
-| prompts-and-agents.md | Writing prompts and tools; what agents must never do | Build | | 2026-12-22 |
+| prompts-and-agents.md | Writing prompts and tools; what agents must never do | Build | | 2026-12-23 |
 | code-mode.md | Write one script for many tool calls; return only the result | Build | | 2026-12-22 |
 | security.md | Secrets, personal data, prompt injection | Design, Build | | 2026-12-22 |
-| no-comments.md | No narration in code; the reviewer lists comments | Build | | 2026-12-22 |
+| no-comments.md | No narration in code; the reviewer lists comments | Build | | 2026-12-23 |
 | writing.md | Unslop writing rule and its lint | Build | | 2026-12-22 |
 | developer-friendly.md | Clone to green in 30 minutes; code slop to reject; checks for it | Design, Build | | |
 | user-friendly.md | Main task done unaided; UI slop to reject; accessibility and token checks | Design, Build | | 2026-12-22 |
