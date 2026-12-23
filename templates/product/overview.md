@@ -11,7 +11,10 @@
 - Agents merge (yes, or no when a person merges; `can-merge` reads it):
 - Merging deploys by itself (yes or no):
 - Acceptance test command (`prove` runs it per criterion, see process/1-item.md):
-- Release stages (each gets its own go, in order, comma separated; empty means one deploy):
+- Check command (all tests, lint, types and build in one command, see process/1-item.md):
+- Plan approval (ask; or off, with the owner's words in quotes, who and when; empty means ask):
+- Release approval (ask; or off, with the owner's words in quotes, who and when; empty means ask; process/1-item.md, Approval switches):
+- Release stages (in order, comma separated; staging then production share one release approval, any other stage gets its own; empty means one deploy):
 - Eval budget: cost per run limit, latency limit
 - Effort budget per item (effort units, process/agents.md; empty means none):
 - Incident contacts and who to tell users (process/incident.md):
