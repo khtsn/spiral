@@ -2496,6 +2496,116 @@ class Smaller(ItemHelpers, Base):
         run(self.ws, "board")
         self.assertIn("live is not", self.blocked())
 
+    def test_s01_a_pull_request_with_any_commit_of_another_item_is_refused(self):
+        a, t, sha = self.built_item(files={"fail.txt": "AC1"})
+        self.assertIn(f"| fail | {sha} |", a.read_text())
+        b, u = self.stacked("other-task", sha)
+        self.assertIn("also carries CP-001", self.no("can-merge", "customer-portal", "CP-002"))
+        self.go("CP-002")
+        self.merge(u)
+        self.assertIn("also carries CP-001", self.blocked())
+        c = self.item("never-proved")
+        v = self.tree(c)
+        d, w = self.stacked("fourth-task", self.commit(v))
+        self.assertIn("also carries CP-003", self.no("can-merge", "customer-portal", "CP-004"))
+
+    def stacked(self, name, on):
+        """An item built and reviewed on top of another item's commit, at ship and safe."""
+        b = self.item(name)
+        iid = re.search(r"CP-\d+", b.name).group()
+        self.design(b)
+        run(self.ws, "advance", "customer-portal", iid)
+        u = self.tree(b)
+        git_in(u, "merge", "--ff-only", on)
+        (u / f"{name}.py").write_text("x = 1\n")
+        (u / "fail.txt").unlink(missing_ok=True)
+        head = self.commit(u)
+        run(self.ws, "prove", "customer-portal", iid)
+        self.built(b, u)
+        self.review(b, head)
+        run(self.ws, "advance", "customer-portal", iid)
+        setline(b, "Pull request", f"https://github.com/example/customer-portal/pull/{int(iid[3:])}")
+        self.safe(b, head)
+        return b, u
+
+    def test_s02_only_the_merged_commit_itself_deploys_not_a_branch_commit(self):
+        a, t, _ = self.ready()
+        b, u, second = self.ready(name="other-task")
+        self.go("CP-001", "CP-002")
+        self.merge(t, "merge")
+        self.merge(u, "merge")
+        git_in(self.repo(), "switch", "--detach", second)
+        self.assertIn("is not a commit main itself went through", self.blocked("D2"))
+
+    def test_s03_a_deploy_needs_the_proof_of_the_acceptance_command_as_it_is_now(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.merge(t)
+        was = (self.p / "overview.md").read_text()
+        setline(self.p / "overview.md", "Acceptance test command", "exit 1")
+        self.assertIn("AC1", self.blocked())
+        (self.p / "overview.md").write_text(was)
+        self.can_deploy("D1", self.live)
+
+    def test_s04_a_date_inside_nested_quotes_never_turns_the_plan_approval_off(self):
+        f = self.item()
+        self.design(f)
+        setline(f, "Plan approved", "off")
+        for words in ('\u201cSkip approval for the "2026-12-20" release\u201d', '"Skip approval for the "2026-12-20" release"',
+                      '"Skip approval for the \u201c2026-12-20\u201d release"'):
+            setline(self.p / "overview.md", "Plan approval", f"off: {words}, Khanh,")
+            self.assertIn("Plan approval is ask", self.no("advance", "customer-portal", "CP-001"))
+        setline(self.p / "overview.md", "Plan approval", "")
+        setline(f, "Plan approved", '"Yes to the "2026-12-20" plan", Khanh,')
+        self.assertIn("Plan approved", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_s05_only_a_fix_git_confirmed_is_kept_for_go(self):
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        call = 'accept: "Accept this", Khanh, 2026-12-22 10:00'
+        self.hit(f, sha, fixed="pending", call=call)
+        run(self.ws, "advance", "customer-portal", "CP-001")
+        self.safe(f, sha)
+        fill(f, call, call + '; fix more: "Fix it", Khanh, 2026-12-22 11:00')
+        self.assertIn("a serious hit is open (F1)", self.no("go", "customer-portal", "Khanh", "CP-001"))
+
+    def test_s06_a_fix_older_than_the_hit_never_hides_it_from_the_owner(self):
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        self.hit(f, sha, fixed=self.live)
+        self.assertIn("serious hit is open after round 2", run(self.ws, "inbox").stdout)
+        self.assertIn("serious and not fixed", self.no("advance", "customer-portal", "CP-001"))
+        self.assertIn("serious hit is open after round 2", run(self.ws, "inbox").stdout)
+        self.assertIn("only the owner", self.no("send-back", "customer-portal", "CP-001", "Bridge", "redesign"))
+        fill(f, f"| {sha} | {self.live} |", f"| {self.live} | {sha} |")
+        self.assertIn("F1 was found on", self.no("advance", "customer-portal", "CP-001"))
+
+    def test_s06_a_fix_git_confirmed_asks_nobody(self):
+        f, t, sha = self.built_item()
+        setline(f, "Round", "2")
+        self.hit(f, self.live, fixed=sha)
+        setline(f, "Tried and compared", "")
+        self.assertNotIn("serious and not fixed", self.no("advance", "customer-portal", "CP-001"))
+        self.assertNotIn("serious hit is open", run(self.ws, "inbox").stdout)
+        run(self.ws, "send-back", "customer-portal", "CP-001", "Bridge", "redesign")
+
+    def test_s07_a_pipe_in_a_value_is_kept_and_a_bare_one_refused(self):
+        f, t, sha = self.ready()
+        self.go("CP-001")
+        self.merge(t)
+        row = r"| status | orders | matches ^(paid\|refunded)$ |"
+        add_rows(f, VAL, ["status", "orders", r"matches ^(paid\|refunded)$", "", ""])
+        self.can_deploy("D1", self.live)
+        self.assertIn(row, f.read_text())
+        fill(f, row, row.replace("\\|", "|"))
+        before = f.read_text()
+        self.assertIn("more cells than the table", self.blocked())
+        self.assertEqual(f.read_text(), before)
+        g = self.item("other-task")
+        self.design(g)
+        add_rows(g, VAL, ["status", "orders", "paid|refunded", "", ""])
+        self.assertIn("more cells than the table", self.no("advance", "customer-portal", "CP-002"))
+
 
 ENTRY = ["feature", "clear-goal", "no-money", "no-personal-data", "no-security"]
 
